@@ -83,6 +83,24 @@ function projectPath(...parts) {
 
 const hub = (...parts) => projectPath('tamp', ...parts);
 
+test('los juegos sirven un favicon.ico válido en la raíz pública', () => {
+  const favicon = readFileSync(hub('public', 'favicon.ico'));
+  assert.equal(favicon.readUInt16LE(0), 0, 'campo reservado ICO');
+  assert.equal(favicon.readUInt16LE(2), 1, 'tipo ICO');
+  assert.equal(favicon.readUInt16LE(4), 1, 'una imagen');
+  assert.deepEqual([...favicon.subarray(22, 30)], [137, 80, 78, 71, 13, 10, 26, 10], 'payload PNG');
+  assert.equal(favicon.readUInt32LE(18), 22, 'payload empieza tras la cabecera ICO');
+  assert.equal(favicon.readUInt32LE(14), favicon.length - 22, 'tamaño del payload');
+});
+
+test('la agenda de Sorpresas formatea el mes de las ocasiones por separado', async () => {
+  const source = await readFile(hub('src', 'pages', 'Sorpresas.js'), 'utf8');
+  const monthCalls = source.match(/monthShort\(event\.date\.slice\(0, 7\)\)/g) || [];
+
+  assert.equal(monthCalls.length, 2, 'las listas cronológica y mensual pasan una clave YYYY-MM');
+  assert.doesNotMatch(source, /monthShort\(event\.date\)/, 'no se pasa una fecha YYYY-MM-DD');
+});
+
 test('el catálogo expandido cubre del 15 de agosto al 1 de octubre', () => {
   const catalog = expandCalendarCatalog({});
   const dates = [];
@@ -137,7 +155,7 @@ test('Rincón no importa en estático Canciones ni Juegos (evita CSS/JS pesados)
 
   assert.doesNotMatch(todo, /import\s+\{[^}]*\}\s+from\s+'\.{1,2}\/(pages\/)?Canciones\.js'/);
   assert.doesNotMatch(todo, /import\s+\{[^}]*\}\s+from\s+'\.{1,2}\/(pages\/)?Juegos\.js'/);
-  assert.match(todo, /from '\.{1,2}\/(data\/)?games\.catalog\.js'/);
+  assert.match(todo, /from '\.{1,2}\/(?:\.{1,2}\/)?(data\/)?games\.catalog\.js'/);
   // dinámico OK para portadas: vive en songCovers.js
   assert.match(todo, /import\('\.\.\/Canciones\.js'\)/);
 });
@@ -412,9 +430,12 @@ test('rincon con cabecera y carrusel manual accesible', async () => {
   // La landing vive en su propio modulo desde el split de Rincón.
   const landing = await readFile(hub('src', 'pages', 'rincon', 'landing.js'), 'utf8');
   const rincon = await readFile(hub('src', 'pages', 'Rincon.js'), 'utf8');
-  assert.ok(landing.includes('renderPageHeader'));
   assert.ok(landing.includes('El Rincón'));
   assert.ok(landing.includes('aria-roledescription'));
+  for (const title of ['Recuerdos', 'Entretenimiento', 'Creatividad']) {
+    assert.ok(landing.includes(`>${title}</h2>`), `falta la categoría ${title}`);
+  }
+  assert.ok(landing.includes('Editar portadas'), 'el editor de portadas sigue disponible para admin');
   // Anti-autoplay acotado al carrusel "Descubre hoy" (getDescubreHoySet + renderLanding
   // hasta el binding de tarjetas): un setInterval legítimo en otra vista no debe romperlo.
   const start = landing.indexOf('function getDescubreHoySet()');
@@ -428,31 +449,14 @@ test('rincon con cabecera y carrusel manual accesible', async () => {
   assert.ok((landing + rincon).includes('rincon-hero-crown') === false);
 });
 
-test('interiores con cabecera y minecraft con h1-h2', async () => {
+test('Rincón ya no importa el componente retirado de Curiosidades', async () => {
   const rincon = await readFile(hub('src', 'pages', 'Rincon.js'), 'utf8');
-  const interiores = await readFile(hub('src', 'pages', 'rincon', 'curiosities.js'), 'utf8');
-  // Las pestañas del dispatcher siguen en el orquestador; Curiosidades, en su modulo.
-  for (const t of ['Galería', 'Memes', 'Audios']) assert.ok(rincon.includes(t));
-  assert.ok(interiores.includes('Curiosidades'));
-  const mc = await readFile(hub('src', 'pages', 'Minecraft.js'), 'utf8');
-  assert.ok(mc.includes('renderPageHeader'));
-  assert.ok(mc.includes("'Minecraft'"));
-  assert.ok(mc.includes('Nuestros mundos'));
+  assert.doesNotMatch(rincon, /curiosities\.js|curiosidadTab|curioDetail/);
 });
 
-test('interiores ocultan cabecera en movil y minecraft simplifica backs', async () => {
-  const rincon = await readFile(hub('src', 'pages', 'Rincon.js'), 'utf8');
-  const interiores = await readFile(hub('src', 'pages', 'rincon', 'curiosities.js'), 'utf8');
-  assert.ok((rincon + interiores).includes('mobileHidden'));
-  const mc = await readFile(hub('src', 'pages', 'Minecraft.js'), 'utf8');
-  assert.ok(mc.includes('mobileHidden'), 'Minecraft también oculta su cabecera en móvil');
-  assert.ok(mc.includes('data-mc-back'), 'Minecraft debe tener botón de vuelta');
-  // El botón de vuelta se usa en el marcado: tiene que estar estilizado.
-  const css = await readFile(hub('src', 'styles', 'minecraft.css'), 'utf8');
-  assert.ok(css.includes('.rincon-back-btn'), 'minecraft.css debe estilizar .rincon-back-btn');
-  // Y con tokens, no con colores sueltos.
-  const rule = css.slice(css.indexOf('.rincon-back-btn'), css.indexOf('.mc-head'));
-  assert.match(rule, /var\(--/);
+test('la ruta antigua de Curiosidades se redirige a El Rincón', async () => {
+  const routes = await readFile(hub('src', 'routes.js'), 'utf8');
+  assert.match(routes, /base === '\/curiosidades'\) return '\/rincon'/);
 });
 
 test('las páginas de carga diferida se enrutan con el helper lazy', async () => {
@@ -501,6 +505,33 @@ test('las páginas de carga diferida se enrutan con el helper lazy', async () =>
   const paginas = [...mapa.matchAll(/^\s+'([^']+)':/gm)].map(m => m[1]);
   assert.deepEqual(paginas.slice().sort(), rutas.slice().sort(),
     'el mapa de páginas y el registro deben cubrir exactamente lo mismo');
+});
+
+test('el shell público difiere los servicios y componentes que requieren sesión', async () => {
+  const app = await readFile(hub('src', 'components', 'App.js'), 'utf8');
+  const pwa = await readFile(hub('src', 'services', 'pwa.service.js'), 'utf8');
+  const staticRuntimeImports = [
+    'db.service.js', 'cycle.service.js', 'widgets.service.js', 'notifications.service.js',
+    'listenTogether.service.js', 'realtime.service.js', 'presence.service.js',
+    'location.service.js', 'device.service.js', 'GameInviteCenter.js',
+    'WelcomeScreen.js', 'SleepCheckinScreen.js', 'NowPlayingBar.js', 'mood.store.js',
+  ];
+
+  for (const file of staticRuntimeImports) {
+    assert.doesNotMatch(app, new RegExp(`from ['\"].*${file.replace('.', '\\.')}['\"]`),
+      `${file} no debe formar parte del shell público`);
+    assert.ok(app.includes(file), `${file} se carga bajo demanda cuando hace falta`);
+  }
+  assert.doesNotMatch(pwa, /from ['\"].*notifications\.service\.js['\"]/,
+    'la inscripción PWA no debe precargar notificaciones antes de usarlas');
+  assert.match(pwa, /import\(['\"]\.\/notifications\.service\.js['\"]\)/,
+    'notificaciones se cargan solo al evento que las necesita');
+  assert.ok(app.includes("if (path && path !== '/login' && visitUser)"),
+    'la analítica tampoco debe cargar el runtime sin una sesión iniciada');
+  assert.match(app, /if \(userStore\.getUser\(\)\?\.id !== visitUser\.id\) return;/,
+    'una carga diferida no registra la visita de una sesión que ya cambió');
+  assert.match(app, /if \(userStore\.getUser\(\)\?\.id !== sessionUserId\) return;/,
+    'una sesión que cambió mientras se cargaban módulos no arranca servicios con credenciales obsoletas');
 });
 
 test('cada página diferida importa su propio CSS y main.css solo trae lo compartido', async () => {
@@ -626,7 +657,8 @@ test('Open When: las cartas «pronto» son borradores que solo ve el admin', asy
 
   // Para ella los borradores no existen; para el admin sí.
   assert.match(page, /function isDraft\(letter\)/);
-  assert.match(page, /userStore\.isAdmin \? letters : letters\.filter\(l => !isDraft\(l\)\)/);
+  assert.match(page, /function availableLetters\(\)\s*\{\s*return letters\.filter\(l => !isDraft\(l\)\)/);
+  assert.match(page, /function visibleLetters\(\)\s*\{\s*return userStore\.isAdmin \? letters : availableLetters\(\)/);
 
   // Ni se anuncian como cartas nuevas ni salen en el saludo de Inicio.
   assert.match(notif, /const ready = all\.filter\(l => l\.status !== 'pronto'\);/);
@@ -674,8 +706,9 @@ test('una carta editada se marca «Actualizada» en la carta y en su categoría'
   assert.ok(css.includes('.ow-card__updated'));
   assert.ok(css.includes('.ow-cat__updated'));
 
-  // Abrir la carta apaga el aviso (y repinta si no era nueva).
-  assert.match(page, /if \(wasNew \|\| wasUpdated\) render\(\);/);
+  // La carta se marca como leída cuando se abre la lectura, no al mostrar el sobre.
+  assert.match(page, /function revealLetter\(skipAnimation = false\)/);
+  assert.match(page, /if \(isNew\(letter\)\)\s*\{\s*seen\.push\(id\)/);
 
   // Y se avisa por notificación, una vez por versión.
   const notif = await readFile(hub('src', 'services', 'notifications.service.js'), 'utf8');
@@ -1019,7 +1052,7 @@ test('una serie completada sale de Inicio y las películas se marcan como vistas
   assert.match(cards, /series-card-watched/, 'la tarjeta marca las películas ya vistas');
 });
 
-test('el catálogo de Series filtra por estado real y separa por origen', async () => {
+test('Biblioteca unifica la colección y conserva filtros de estado y origen', async () => {
   const library = await readFile(hub('src', 'pages', 'series', 'library.js'), 'utf8');
   const data = await readFile(hub('src', 'services', 'seriesData.js'), 'utf8');
 
@@ -1027,12 +1060,14 @@ test('el catálogo de Series filtra por estado real y separa por origen', async 
   for (const estado of ['sin_empezar', 'pendiente', 'en_curso', 'terminada', 'abandonada']) {
     assert.ok(library.includes(`id: '${estado}'`), `el filtro ${estado} existe`);
   }
-  assert.match(library, /getItemStatus\(item\) !== estado/, 'el filtro usa el estado real del título');
+  assert.match(library, /getItemStatus\(item\) !== draft\.estado/, 'el filtro usa el estado real del título');
   assert.match(data, /export function getItemStatus/, 'el estado se calcula en la capa de datos');
 
-  // Manuales e importados se consultan por separado sin duplicar el modelo.
-  assert.match(library, /Importados del catálogo/);
-  assert.match(library, /Añadidos manualmente/);
+  // El origen solo filtra: no vuelve a separar los resultados en bloques.
+  assert.match(library, /getOrigin\(item\) !== draft\.origen/);
+  assert.doesNotMatch(library, /Importados del catálogo|Añadidos manualmente/);
+  assert.match(library, /gridCardHTML\(item\)/, 'la cuadrícula sigue usando las fichas originales');
+  assert.match(library, /libraryRowHTML\(item\)/, 'la vista de lista sigue usando las mismas fichas');
   assert.match(data, /export function getOrigin/, 'el origen se deriva de tmdbId');
 });
 
@@ -1095,25 +1130,27 @@ test('cambiar de foto llega a la otra cuenta sin recargar', async () => {
   assert.ok(home.includes('themEl.dataset.identity'), 'Inicio repinta la identidad actualizada');
 });
 
-test('las cifras de Sentimientos están plegadas hasta que se piden', async () => {
+test('Sentimientos integra el calendario del mes sin cifras ni historial aparte', async () => {
   const sent = await readFile(hub('src', 'pages', 'Sentimientos.js'), 'utf8');
   const css = await readFile(hub('src', 'styles', 'sentimientos.css'), 'utf8');
 
-  // La barra de «Más información» es la única puerta a las cifras, y empieza
-  // cerrada: la tarjeta y el ánimo de hoy no compiten con cuatro números.
-  assert.ok(sent.includes('id="sentStatsToggle"'), 'falta la barra de más información');
-  assert.match(sent, /id="sentStatsToggle"[^>]*aria-expanded="false"/, 'la barra arranca plegada');
-  assert.match(sent, /<div class="sent-stats" id="sentStats" hidden><\/div>/, 'las cifras arrancan ocultas');
-  assert.ok(sent.includes('let statsOpen = false;'), 'el estado por defecto es cerrado');
-
-  // Al repintar por un cambio de ánimo se respeta lo que eligió el usuario.
-  assert.ok(sent.includes('box.hidden = !statsOpen;'), 'el repintado no reabre las cifras');
-  assert.ok(sent.includes("textContent = statsOpen ? 'Ocultar información' : 'Más información'"));
-
-  // display:flex gana a [hidden]: si no se declara, el ocultado no oculta.
-  assert.match(css, /\.sent-stats-toggle\[hidden\]\s*\{\s*display:\s*none;/);
+  // La tarjeta «Nuestro ánimo» es el calendario del mes, dentro de la propia
+  // sección: sin barra de cifras ni enlace a una pantalla de historial.
+  assert.match(sent, /id="sentMonthCal"/, 'falta el calendario del mes');
+  assert.match(sent, /class="card sent-month"/, 'el calendario va en su tarjeta');
+  assert.ok(sent.includes('monthCalendar(stateFor(who), month)'), 'reutiliza el calendario mensual');
+  assert.ok(
+    sent.includes('id="sentMonthPrev"') && sent.includes('id="sentMonthNext"'),
+    'faltan las flechas de mes'
+  );
+  // Sin cifras plegadas ni enlace a una pantalla de historial aparte.
+  assert.ok(!sent.includes('sentStatsToggle'));
+  assert.ok(!sent.includes('sent-stats'));
+  assert.ok(!sent.includes('sentimientos/historial'));
+  assert.ok(!css.includes('.sent-stats'));
+  assert.ok(!css.includes('.sent-week-days'));
+  assert.ok(!css.includes('.sent-week-link'));
 });
-
 test('el historial de sentimientos escapa lo que viene de la base de datos', async () => {
   const sent = await readFile(hub('src', 'pages', 'Sentimientos.js'), 'utf8');
 
@@ -1599,6 +1636,7 @@ test('los eventos especiales abren una bienvenida temática única por usuario',
   const dates = await readFile(hub('src', 'utils', 'specialDates.js'), 'utf8');
   const home = await readFile(hub('src', 'pages', 'Home.js'), 'utf8');
   const sheet = await readFile(hub('src', 'components', 'SpecialEventSheet.js'), 'utf8');
+  const moodState = await readFile(hub('src', 'components', 'moodWelcomeState.js'), 'utf8');
   const css = await readFile(hub('src', 'styles', 'home.css'), 'utf8');
 
   assert.match(dates, /export function specialEventsForDate\(iso = todayISO\(\)\)/);
@@ -1624,11 +1662,12 @@ test('los eventos especiales abren una bienvenida temática única por usuario',
   assert.match(css, /\.special-event__kicker/);
   // El check-in de ánimo publica su estado; no hay sondeo ni timeout que
   // pueda abrir la tarjeta mientras la bienvenida sigue pendiente.
-  assert.match(sheet, /export function setMoodWelcomeState\(state\)/);
+  assert.match(moodState, /export function setMoodWelcomeState\(state\)/);
+  assert.match(sheet, /onMoodWelcomeStateChange\(state =>/);
   assert.match(sheet, /pendingEventRequests/);
-  assert.match(sheet, /moodWelcomeState !== 'clear'/);
-  assert.match(sheet, /const DAILY_CHECKIN_OVERLAYS = '\.welcome-overlay, \.sleep-checkin-overlay'/);
-  assert.match(sheet, /document\.querySelector\(DAILY_CHECKIN_OVERLAYS\)/);
+  assert.match(sheet, /getMoodWelcomeState\(\) !== 'clear'/);
+  assert.match(moodState, /const DAILY_CHECKIN_OVERLAYS = '\.welcome-overlay, \.sleep-checkin-overlay'/);
+  assert.match(moodState, /document\.querySelector\(DAILY_CHECKIN_OVERLAYS\)/);
   assert.doesNotMatch(sheet, /MOOD_WELCOME_MAX_WAIT|setTimeout\(tick/);
 });
 
@@ -2491,13 +2530,13 @@ test('el check-in de ánimo aparece en el primer inicio diario y se reinicia al 
   const app = await readFile(hub('src', 'components', 'App.js'), 'utf8');
   const welcome = await readFile(hub('src', 'components', 'WelcomeScreen.js'), 'utf8');
 
-  assert.match(app, /if \(!user\) return false;[\s\S]*?if \(userStore\.isAdmin\) return false;/,
+  assert.match(app, /if \(!user \|\| !authenticatedRuntime\?\.moodStore\) return false;[\s\S]*?if \(userStore\.isAdmin\) return false;/,
     'solo se ofrece a la princesa, nunca al admin ni a quien cerró sesión');
-  assert.match(app, /if \(moodStore\.hasSeenToday\(\)\) return false;/,
+  assert.match(app, /if \(authenticatedRuntime\.moodStore\.hasSeenToday\(\)\) return false;/,
     'no vuelve a aparecer tras responder o posponerlo ese día');
   assert.match(app, /const nextDayCheck = spainMsOnDate\(nextDayISO\(now\), 0\)/,
     'se vuelve a comprobar a medianoche de España, no a una hora fija de la mañana');
-  assert.match(app, /if \(!moodStore\.hasSeenToday\(\) && moodDeferredDate !== today\) \{\s+if \(!showWelcome\(\)/,
+  assert.match(app, /if \(!runtime\.moodStore\.hasSeenToday\(\) && moodDeferredDate !== today\) \{\s+if \(!showWelcome\(\)/,
     'se muestra en el primer inicio en que todavía no se ha registrado el día y no se aplazó');
   assert.match(app, /setMoodWelcomeState\('showing'\)/,
     'la bienvenida anuncia que está visible antes de esperar a que acabe la animación');
@@ -2678,4 +2717,13 @@ test('el panel admin conserva una lista parcial local cuando Vite no expone /api
   assert.match(db, /if \(import\.meta\.env\.DEV && error\.message === 'El servicio de cuentas no está disponible\.'\) \{[\s\S]*?return \{ rows: await listUsers\(\{ skipAdminApi: true \}\), source: 'local', truncated: true \}/);
   assert.match(db, /if \(adminUsersRequest === request\) adminUsersRequest = null/,
     'libera la promesa compartida también cuando el fallback o la API fallan');
+});
+
+test('el resumen distingue carga, ausencia real y error al leer el ánimo de pareja', async () => {
+  const { partnerMoodCaption } = await import('../tamp/src/utils/homeMood.js');
+  assert.equal(partnerMoodCaption('loading', false), 'Cargando…');
+  assert.equal(partnerMoodCaption('ready', false), 'Aún no ha registrado');
+  assert.equal(partnerMoodCaption('ready', true), 'Estado de hoy de tu pareja');
+  assert.equal(partnerMoodCaption('error', false), 'No disponible');
+  assert.equal(partnerMoodCaption('error', true), 'No se pudo actualizar');
 });

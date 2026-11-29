@@ -159,7 +159,8 @@ class MoodStore {
       current.emoji = encoded.emoji;
       current.score = encoded.score;
       current.updatedAt = now;
-      await this._updateSupabaseState(current);
+      if (current.id) await this._updateSupabaseState(current);
+      else await this._insertSupabaseState(current, user, today);
     } else {
       // Nuevo estado del día (el anterior queda bloqueado)
       const state = {
@@ -281,6 +282,7 @@ class MoodStore {
       if (data?.[0]?.id) state.id = data[0].id;
     } catch (err) {
       console.warn('Error saving mood to Supabase:', err);
+      throw err;
     }
   }
 
@@ -300,6 +302,7 @@ class MoodStore {
       if (error) throw error;
     } catch (err) {
       console.warn('Error updating mood in Supabase:', err);
+      throw err;
     }
   }
 

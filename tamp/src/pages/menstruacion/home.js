@@ -1,24 +1,14 @@
 /* ==========================================
    Menstruación — Inicio
-   Estado del ciclo, próximas fechas, medias y accesos rápidos.
+   Lectura rápida del ciclo y registro de hoy.
    ========================================== */
 
 import { icon } from '../../components/ui.js';
 import { escapeHtml } from '../../utils/escape.js';
-import { EDUCATION, symptomLabel } from '../../data/cycle.data.js';
-import { daysBetween } from '../../utils/cycleMath.js';
-import { badge, fmtDay, fmtLong, logChips, chipsHTML, phaseEmoji, sectionTitle } from './shared.js';
-
-// Una nota al pie de las medias: se lee sin robar protagonismo a la fecha.
-function confidenceNote(cycle) {
-  return `<p class="cy-confidence-note">
-    <b>${escapeHtml(cycle.confidence.label)}.</b> ${escapeHtml(cycle.confidence.explanation)}
-  </p>`;
-}
+import { EDUCATION, energyLabel, sleepLabel } from '../../data/cycle.data.js';
+import { logChips, chipsHTML, badge, fmtDay, sectionTitle } from './shared.js';
 
 function renderEducation() {
-  // Va plegado: la información está ahí para quien la busque, pero no ocupa
-  // media pantalla en el día a día.
   return `
     <details class="cy-edu-fold">
       <summary class="cy-edu-fold__head">
@@ -32,196 +22,201 @@ function renderEducation() {
         </span>
       </summary>
       <div class="cy-edu">
-        ${EDUCATION.map(
-          item => `
+        ${EDUCATION.map(item => `
           <details class="cy-edu-item">
             <summary>${escapeHtml(item.title)}</summary>
             <p>${escapeHtml(item.body)}</p>
           </details>
-        `
-        ).join('')}
+        `).join('')}
       </div>
     </details>
   `;
 }
 
-function emptyHome() {
+function cycleFacts(cycle) {
+  const cycleValue = cycle?.avgCycle
+    ? `${cycle.avgCycle} días${cycle.cycle?.count ? ` · ${cycle.cycle.count} ciclos registrados` : ' · valor de referencia'}`
+    : 'Sin datos';
+  const periodValue = cycle?.avgPeriod
+    ? `${cycle.avgPeriod} días${cycle.period?.count ? ` · ${cycle.period.count} registros` : ' · valor de referencia'}`
+    : 'Sin datos';
   return `
-    <section class="card cy-hero cy-hero--empty">
-      <div class="cy-hero-head">
-        <span class="cy-hero-eyebrow">Tu seguimiento</span>
+    <div class="cy-facts-wrap">
+      <button type="button" class="cy-facts-toggle" aria-expanded="false" aria-controls="cyFacts">
+        <span class="cy-facts-toggle-label">Más información</span>
+        <span class="cy-facts-toggle-chev" aria-hidden="true">${icon('chevron-down', 18)}</span>
+      </button>
+      <div class="cy-facts" id="cyFacts" hidden>
+        <div class="cy-fact"><span class="cy-fact__label">Duración del ciclo</span><b class="cy-fact__value">${escapeHtml(cycleValue)}</b></div>
+        <div class="cy-fact"><span class="cy-fact__label">Duración del sangrado</span><b class="cy-fact__value">${escapeHtml(periodValue)}</b></div>
       </div>
-      <h2 class="cy-hero-title">Empieza por tu última menstruación</h2>
-      <p class="cy-hero-sub">Con un solo dato ya hay una primera estimación. Todo lo demás se calcula con tus registros: aquí no se inventa ninguna fecha.</p>
-      <div class="cy-actions cy-actions--wrap">
-        <button type="button" class="btn" data-action="new-period">Registrar menstruación</button>
-        <button type="button" class="btn btn--ghost" data-goto="ajustes">Introducir datos anteriores</button>
+    </div>
+  `;
+}
+
+function cycleCard(ctx) {
+  const cycle = ctx.cycle;
+  const periods = ctx.data?.periods || [];
+  const currentPeriod = periods.find(period => !period.end_date && period.start_date <= ctx.today);
+  const progress = cycle?.cycleDay && cycle?.avgCycle
+    ? Math.min(1, cycle.cycleDay / cycle.avgCycle)
+    : 0;
+  const radius = 102;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - progress);
+  const status = currentPeriod
+    ? 'Menstruación registrada'
+    : cycle?.hasData
+      ? `${cycle.phase.label} · estimación`
+      : 'Sin datos suficientes';
+  const dateLine = cycle?.nextStart
+    ? `<div class="cy-cycle-next"><span>Próxima menstruación estimada</span><b>${escapeHtml(fmtDay(cycle.nextStart))}</b><small>${cycle.isOverdue ? `La fecha anterior pasó hace ${cycle.daysLate} días; esta previsión sigue siendo orientativa.` : cycle.daysUntilNext === 0 ? 'Estimación para hoy' : `En ${cycle.daysUntilNext} días, según tus registros.`}</small></div>`
+    : '<div class="cy-cycle-next"><span>Próxima menstruación</span><small>Aún no se puede estimar con la información disponible.</small></div>';
+
+  return `
+    <section class="card cy-cycle-overview" aria-labelledby="cyCycleTitle">
+      <div class="cy-cycle-overview__head">
+        <div><span class="cy-hero-eyebrow">Tu ciclo actual</span><h2 id="cyCycleTitle">${escapeHtml(status)}</h2></div>
+        ${cycle?.hasData ? badge(currentPeriod ? 'Registrado' : 'Estimación', currentPeriod ? 'period' : 'estimated') : ''}
       </div>
+      <div class="cy-cycle-overview__main">
+        <div class="cy-cycle-ring${currentPeriod ? ' is-recorded' : ''}" role="img" aria-label="${cycle?.cycleDay ? `Día ${cycle.cycleDay} del ciclo` : 'Día del ciclo no disponible'}">
+          <svg viewBox="0 0 240 240" aria-hidden="true" focusable="false">
+            <circle class="cy-cycle-ring__track" cx="120" cy="120" r="${radius}" />
+            <circle class="cy-cycle-ring__progress" cx="120" cy="120" r="${radius}" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
+          </svg>
+          <span class="cy-cycle-ring__value">${cycle?.cycleDay || '—'}</span>
+          <span class="cy-cycle-ring__label">${cycle?.cycleDay ? 'día del ciclo' : 'sin registro'}</span>
+        </div>
+        <div class="cy-cycle-overview__copy">
+          <p>${cycle?.hasData ? escapeHtml(cycle.phase.hint) : 'Registra una menstruación para ver el día del ciclo. Las estimaciones solo aparecen cuando hay una fecha de inicio.'}</p>
+        </div>
+      </div>
+      ${dateLine}
+      <p class="cy-hint cy-estimate-note">Las fechas y fases son estimaciones basadas en los datos disponibles. No confirman la ovulación ni sirven para evitar un embarazo.</p>
+      ${cycleFacts(cycle)}
     </section>
-    ${renderEducation()}
+  `;
+}
+
+function todaySummary(ctx) {
+  const log = (ctx.data?.logs || []).find(item => item.log_date === ctx.today);
+  const isPeriod = (ctx.data?.periods || []).some(period =>
+    period.start_date <= ctx.today && (period.end_date ? period.end_date >= ctx.today : true)
+  );
+  if (!log) {
+    return `
+      <section class="cy-section cy-today-record">
+        ${sectionTitle('◷', 'Tu registro de hoy')}
+        ${isPeriod ? `<p class="cy-today-record__period">${icon('droplet', 16)} Menstruación registrada hoy</p>` : ''}
+        <p class="cy-empty-note">Todavía no has registrado cómo te encuentras.</p>
+        <button type="button" class="btn btn--ghost" data-action="new-log">${icon('plus', 16)} Añadir registro</button>
+      </section>
+    `;
+  }
+
+  const chips = logChips(log).filter(chip => chip.kind !== 'sleep');
+  const extra = [
+    log.energy ? ['Energía', energyLabel(log.energy)] : null,
+    log.sleep_quality != null ? ['Sueño', sleepLabel(log.sleep_quality)] : null,
+  ].filter(Boolean);
+  return `
+    <section class="cy-section cy-today-record">
+      ${sectionTitle('◷', 'Tu registro de hoy')}
+      ${isPeriod ? `<p class="cy-today-record__period">${icon('droplet', 16)} Menstruación registrada hoy</p>` : ''}
+      ${chips.length ? `<div class="cy-chips cy-today-record__chips">${chipsHTML(chips)}</div>` : '<p class="cy-muted">Hay un registro guardado, sin síntomas ni flujo seleccionados.</p>'}
+      ${extra.map(([label, value]) => `<p class="cy-today-record__detail"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></p>`).join('')}
+      ${log.notes ? `<p class="cy-today-record__note">${escapeHtml(log.notes.slice(0, 220))}${log.notes.length > 220 ? '…' : ''}</p>` : ''}
+      <button type="button" class="cy-inline-action" data-action="new-log">Editar ${icon('chevron-right', 15)}</button>
+    </section>
+  `;
+}
+
+function emptyHome(ctx) {
+  const recent = (ctx.data?.logs || []).toSorted((a, b) => b.log_date.localeCompare(a.log_date)).slice(0, 3);
+  return `
+    <div class="cy-home-layout">
+      <section class="card cy-cycle-overview cy-cycle-overview--empty" aria-labelledby="cyCycleTitle">
+        <div class="cy-cycle-overview__head"><div><span class="cy-hero-eyebrow">Tu ciclo actual</span><h2 id="cyCycleTitle">Aún no hay una fecha de inicio</h2></div></div>
+        <p>Los datos del ciclo y sus previsiones aparecerán aquí cuando registres una menstruación. No se inventan fechas ni fases.</p>
+        <div class="cy-actions cy-actions--wrap">
+          <button type="button" class="btn" data-action="new-period">${icon('droplet', 18)} Registrar menstruación</button>
+          <button type="button" class="btn btn--ghost" data-action="new-log">${icon('plus', 18)} Añadir síntomas</button>
+        </div>
+      </section>
+      ${cycleFacts(ctx.cycle)}
+      ${todaySummary(ctx)}
+      ${recent.length ? `<section class="cy-section cy-home-recent"><div class="cy-section-head">${sectionTitle('◷', 'Últimos registros')}<button type="button" class="cy-inline-action" data-goto="historial">Ver historial ${icon('chevron-right', 15)}</button></div><ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span></span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul></section>` : ''}
+      ${renderEducation()}
+    </div>
   `;
 }
 
 export function renderHome(ctx) {
   const cycle = ctx.cycle;
-  if (!cycle?.hasData) return emptyHome();
+  if (!cycle?.hasData) return emptyHome(ctx);
 
-  const { data, today } = ctx;
-  const monthPrefix = today.slice(0, 7);
-  const monthLogs = (data.logs || []).filter(log => log.log_date.startsWith(monthPrefix));
-  const monthPeriodDays = (data.periods || []).reduce((total, period) => {
-    const start = period.start_date;
-    const end = period.end_date || today;
-    if (start.slice(0, 7) !== monthPrefix && end.slice(0, 7) !== monthPrefix) return total;
-    const from = start > `${monthPrefix}-01` ? start : `${monthPrefix}-01`;
-    const to = end < `${monthPrefix}-31` ? end : `${monthPrefix}-31`;
-    return total + Math.max(0, (daysBetween(from, to) ?? 0) + 1);
-  }, 0);
-  const monthSymptoms = (() => {
-    const counts = new Map();
-    for (const log of monthLogs) {
-      for (const id of log.symptoms || []) counts.set(id, (counts.get(id) || 0) + 1);
-    }
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    return top ? `${symptomLabel(top[0])} (${top[1]})` : '—';
-  })();
-
-  const recent = (data.logs || [])
+  const currentPeriod = (ctx.data.periods || []).find(period => !period.end_date && period.start_date <= ctx.today);
+  const recent = (ctx.data.logs || [])
     .toSorted((a, b) => b.log_date.localeCompare(a.log_date))
     .slice(0, 3);
 
   return `
-    <section class="card cy-hero cy-phase--${cycle.phase.id}">
-      <div class="cy-hero-head">
-        <span class="cy-hero-eyebrow">Hoy · ${escapeHtml(fmtLong(today))}</span>
-        ${badge('Estimación', 'estimated')}
-      </div>
-
-      <div class="cy-hero-body">
-        <div class="cy-hero-text">
-          <h2 class="cy-hero-title"><span class="cy-hero-emoji" aria-hidden="true">${phaseEmoji(cycle.phase.id)}</span> ${escapeHtml(cycle.phase.label)}</h2>
-          <p class="cy-hero-sub">${escapeHtml(cycle.phase.hint)}</p>
-        </div>
-        <p class="cy-hero-day" aria-label="Día ${cycle.cycleDay} de un ciclo estimado de ${cycle.avgCycle} días">
-          <b>${cycle.cycleDay}</b>
-          <span>día del ciclo<small>sobre ~${cycle.avgCycle} días</small></span>
-        </p>
-      </div>
-
-      <div class="cy-actions cy-actions--wrap cy-hero-actions">
-        <button type="button" class="btn" data-action="new-period">Registrar menstruación</button>
-        <button type="button" class="btn btn--ghost" data-action="new-log">Añadir síntomas</button>
-      </div>
-    </section>
-
-        <section class="cy-next${cycle.isOverdue ? ' is-late' : ''}" aria-label="Próxima menstruación estimada">
-      <div class="cy-next__main">
-        <span class="cy-next__label">${cycle.isOverdue ? 'Menstruación' : 'Próxima menstruación'}</span>
-        <span class="cy-next__value">${
-          // Con retraso, el dato grande son los días de retraso; la fecha queda
-          // como nueva estimación pequeña (si no, se contradicen).
-          cycle.isOverdue
-            ? `${cycle.daysLate} día${cycle.daysLate === 1 ? '' : 's'}`
-            : cycle.nextStart
-              ? escapeHtml(fmtDay(cycle.nextStart))
-              : '—'
-        }</span>
-      </div>
-      <span class="cy-next__when">
-        ${
-          cycle.isOverdue
-            ? `de retraso${cycle.nextStart ? `<small>nueva estimación · ${escapeHtml(fmtDay(cycle.nextStart))}</small>` : ''}`
-            : cycle.daysUntilNext === 0
-              ? 'estimada hoy'
-              : `en <b>${cycle.daysUntilNext}</b> día${cycle.daysUntilNext === 1 ? '' : 's'}`
-        }
-      </span>
-    </section>
-
-    <button type="button" class="cy-facts-toggle" id="cyFactsToggle" aria-expanded="false" aria-controls="cyFacts">
-      <span class="cy-facts-toggle-text">Más información</span>
-      <span class="cy-facts-toggle-chev" aria-hidden="true">${icon('chev', 16)}</span>
-    </button>
-
-    ${confidenceNote(cycle)}
-
-    <section class="cy-facts" id="cyFacts" aria-label="Datos de tu ciclo" hidden>
-      <div class="cy-fact">
-        <span class="cy-fact__label"><span class="cy-fact__emoji" aria-hidden="true">🔄</span> Ciclo medio</span>
-        <b class="cy-fact__value">${cycle.avgCycle} <small>días</small></b>
-        <span class="cy-fact__hint">${cycle.cycle.count ? `${cycle.cycle.count} ciclo${cycle.cycle.count === 1 ? '' : 's'} registrado${cycle.cycle.count === 1 ? '' : 's'}` : 'duración configurada'}</span>
-      </div>
-      <div class="cy-fact">
-        <span class="cy-fact__label"><span class="cy-fact__emoji" aria-hidden="true">🩸</span> Regla media</span>
-        <b class="cy-fact__value">${cycle.avgPeriod} <small>días</small></b>
-        <span class="cy-fact__hint">${cycle.period.count ? `${cycle.period.count} periodo${cycle.period.count === 1 ? '' : 's'}` : 'orientativo'}</span>
-      </div>
-      <div class="cy-fact">
-        <span class="cy-fact__label"><span class="cy-fact__emoji" aria-hidden="true">📅</span> Último inicio</span>
-        <b class="cy-fact__value">${cycle.lastStart ? escapeHtml(fmtDay(cycle.lastStart)) : '—'}</b>
-        <span class="cy-fact__hint">${cycle.lastEnd ? `terminó el ${escapeHtml(fmtDay(cycle.lastEnd))}` : 'sin fecha de fin'}</span>
-      </div>
-    </section>
-
-    <section class="cy-section cy-section--quiet">
-      ${sectionTitle('📅', 'Este mes')}
-      <div class="cy-month-summary cy-month-summary--quiet">
-        <div><b>${monthLogs.length}</b><small>📝 día${monthLogs.length === 1 ? '' : 's'} con registro</small></div>
-        <div><b>${monthPeriodDays}</b><small>🩸 día${monthPeriodDays === 1 ? '' : 's'} de sangrado</small></div>
-        <div><b>${escapeHtml(monthSymptoms)}</b><small>🌡️ síntoma más repetido</small></div>
-      </div>
-    </section>
-
-    <section class="cy-section">
-      ${sectionTitle('📝', 'Últimos registros')}
-      ${
-        recent.length
-          ? `<ul class="cy-recent">${recent
-              .map(
-                log => `
-            <li><button type="button" class="cy-recent-item" data-edit-log="${log.log_date}">
-              <span class="cy-recent-dot" aria-hidden="true"></span>
-              <span class="cy-recent-body">
-                <span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span>
-                <span class="cy-chips">${chipsHTML(logChips(log))}</span>
-              </span>
-              <span class="cy-recent-chev" aria-hidden="true">${icon('chev', 16)}</span>
-            </button></li>`
-              )
-              .join('')}</ul>`
-          : `<p class="cy-empty-note">Todavía no has registrado ningún síntoma.</p>`
-      }
-    </section>
-
-    ${renderEducation()}
+    <div class="cy-home-layout">
+      ${cycleCard(ctx)}
+      <section class="cy-quick-actions" aria-label="Acciones rápidas">
+        <button type="button" class="cy-quick-action" data-action="${currentPeriod ? 'edit-period' : 'new-period'}">
+          <span class="cy-quick-action__icon">${icon('droplet', 22)}</span>
+          <span><b>${currentPeriod ? 'Menstruación en curso' : 'Registrar menstruación'}</b><small>${currentPeriod ? 'Consultar o añadir fecha de fin' : 'Añadir un inicio real'}</small></span>
+          ${icon('chevron-right', 16)}
+        </button>
+        <button type="button" class="cy-quick-action" data-action="new-log">
+          <span class="cy-quick-action__icon">${icon('plus', 22)}</span>
+          <span><b>${(ctx.data.logs || []).some(log => log.log_date === ctx.today) ? 'Editar registro de hoy' : 'Añadir síntomas'}</b><small>Flujo, energía, sueño o notas</small></span>
+          ${icon('chevron-right', 16)}
+        </button>
+      </section>
+      ${todaySummary(ctx)}
+      <section class="cy-section cy-home-recent">
+        <div class="cy-section-head">${sectionTitle('◷', 'Últimos registros')}<button type="button" class="cy-inline-action" data-goto="historial">Ver historial ${icon('chevron-right', 15)}</button></div>
+        ${recent.length ? `<ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span></span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul>` : '<p class="cy-empty-note">Aquí aparecerán los días que decidas registrar.</p>'}
+      </section>
+      ${renderEducation()}
+    </div>
   `;
 }
 
 export function bindHome(root, ctx) {
-  // Las medias empiezan plegadas: la barra es la única puerta a ellas.
-  const factsToggle = root.querySelector('#cyFactsToggle');
-  const facts = root.querySelector('#cyFacts');
-  if (factsToggle && facts) {
-    factsToggle.addEventListener('click', () => {
-      const open = facts.hidden;
-      facts.hidden = !open;
-      factsToggle.classList.toggle('is-open', open);
-      factsToggle.setAttribute('aria-expanded', String(open));
-      const text = factsToggle.querySelector('.cy-facts-toggle-text');
-      if (text) text.textContent = open ? 'Ocultar información' : 'Más información';
-    });
-  }
-
-  root.querySelectorAll('[data-action]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (btn.dataset.action === 'new-period') ctx.openPeriod();
-      if (btn.dataset.action === 'new-log') ctx.openLog(ctx.today);
+  root.querySelectorAll('.cy-facts-toggle').forEach(button => {
+    button.addEventListener('click', () => {
+      const panel = root.querySelector(`#${button.getAttribute('aria-controls')}`);
+      if (!panel) return;
+      const expanded = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!expanded));
+      button.classList.toggle('is-open', !expanded);
+      panel.hidden = expanded;
+      const label = button.querySelector('.cy-facts-toggle-label');
+      if (label) label.textContent = expanded ? 'Más información' : 'Ocultar información';
     });
   });
-  root.querySelectorAll('[data-goto]').forEach(btn => {
-    btn.addEventListener('click', () => ctx.setTab(btn.dataset.goto));
+  root.querySelectorAll('[data-action]').forEach(button => {
+    button.addEventListener('click', () => {
+      const currentPeriod = (ctx.data?.periods || []).find(period => !period.end_date && period.start_date <= ctx.today);
+      if (button.dataset.action === 'new-period') ctx.openPeriod();
+      if (button.dataset.action === 'edit-period') ctx.openPeriod(currentPeriod);
+      if (button.dataset.action === 'new-log') {
+        ctx.ui.logDate = ctx.today;
+        ctx.setTab('registro');
+      }
+    });
   });
-  root.querySelectorAll('[data-edit-log]').forEach(btn => {
-    btn.addEventListener('click', () => ctx.openLog(btn.dataset.editLog));
+  root.querySelectorAll('[data-goto]').forEach(button => {
+    button.addEventListener('click', () => ctx.setTab(button.dataset.goto));
+  });
+  root.querySelectorAll('[data-edit-log]').forEach(button => {
+    button.addEventListener('click', () => {
+      ctx.ui.logDate = button.dataset.editLog;
+      ctx.setTab('registro');
+    });
   });
 }

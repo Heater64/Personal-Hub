@@ -1,0 +1,189 @@
+/* Menstruación: identidad tranquila, lectura vertical y controles táctiles. */
+.menstruacion-page .cy-nav {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; width:100%;
+  padding:5px; margin:4px 0 20px; overflow:visible; border:1px solid var(--cy-line);
+  border-radius:var(--r-lg,22px); background:var(--surface-1,#111114);
+}
+.menstruacion-page .cy-nav-chip {
+  justify-content:center; gap:5px; min-width:0; min-height:48px; padding:6px 4px;
+  border:0; border-radius:var(--r-md,16px); background:transparent; color:var(--cy-muted);
+  font-size:var(--fs-xs,12px); white-space:normal;
+}
+.menstruacion-page .cy-nav-chip.chip--active { background:var(--cy-coral-soft); color:var(--cy-coral); }
+.menstruacion-page .cy-settings-trigger { min-width:44px; min-height:44px; }
+.menstruacion-page .cy-view { gap:22px; }
+.menstruacion-page .cy-home-layout,
+.menstruacion-page .cy-calendar-view,
+.menstruacion-page .cy-partner-layout {
+  display:flex; flex-direction:column; gap:22px; width:100%; max-width:760px; margin-inline:auto;
+}
+
+/* Un panel principal reúne ciclo, progreso y previsión. */
+.menstruacion-page .cy-cycle-overview {
+  padding:20px; border:1px solid var(--cy-line); border-radius:var(--r-lg,22px);
+  background:var(--surface-1,#111114);
+}
+.menstruacion-page .cy-cycle-overview__head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.menstruacion-page .cy-cycle-overview__head h2 { margin:5px 0 0; font:600 clamp(20px,4vw,26px)/1.2 var(--font-display,Georgia,serif); }
+.menstruacion-page .cy-cycle-overview__main { display:flex; flex-direction:column; align-items:center; gap:16px; padding:22px 0 18px; text-align:center; }
+.menstruacion-page .cy-cycle-ring {
+  position:relative; display:flex; flex:none; flex-direction:column; align-items:center; justify-content:center;
+  width:clamp(200px,58vw,216px); aspect-ratio:1; border-radius:50%;
+  background:color-mix(in srgb,var(--warm-rose,var(--cy-coral)) 6%,var(--surface-2,#19191d));
+}
+.menstruacion-page .cy-cycle-ring svg { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
+.menstruacion-page .cy-cycle-ring circle { fill:none; stroke-width:7; }
+.menstruacion-page .cy-cycle-ring__track { stroke:var(--cy-line); }
+.menstruacion-page .cy-cycle-ring__progress { stroke:var(--warm-rose,var(--cy-coral)); stroke-linecap:round; transition:stroke-dashoffset 220ms ease; }
+.menstruacion-page .cy-cycle-ring.is-recorded .cy-cycle-ring__progress { stroke:var(--cy-coral); }
+.menstruacion-page .cy-cycle-ring__value { color:var(--text,#f4f4f5); font:600 clamp(44px,12vw,52px)/1 var(--font-display,Georgia,serif); font-variant-numeric:tabular-nums; }
+.menstruacion-page .cy-cycle-ring__label { margin-top:6px; color:var(--cy-muted); font-size:var(--fs-xs,12px); letter-spacing:.05em; text-transform:uppercase; }
+.menstruacion-page .cy-cycle-ring small { margin-top:4px; color:var(--cy-muted); font-size:var(--fs-caption,11px); }
+.menstruacion-page .cy-cycle-overview__copy { max-width:44ch; }
+.menstruacion-page .cy-cycle-overview__copy p { margin:0; color:var(--cy-muted); line-height:1.5; }
+.menstruacion-page .cy-cycle-average { display:block; margin-top:9px; color:var(--cy-muted); font-size:var(--fs-xs,12px); }
+.menstruacion-page .cy-cycle-average b { color:var(--text,#f4f4f5); }
+.menstruacion-page .cy-cycle-next { display:flex; flex-direction:column; gap:4px; padding-top:16px; border-top:1px solid var(--cy-line); }
+.menstruacion-page .cy-cycle-next span,.menstruacion-page .cy-cycle-next small { color:var(--cy-muted); font-size:var(--fs-xs,12px); line-height:1.45; }
+.menstruacion-page .cy-cycle-next b { font:600 22px/1.25 var(--font-display,Georgia,serif); }
+.menstruacion-page .cy-cycle-overview--empty > p { color:var(--cy-muted); line-height:1.55; }
+.menstruacion-page .cy-estimate-note { margin-top:12px; }
+.menstruacion-page .cy-dirty-indicator { color:var(--warm-rose,var(--cy-coral)); font-size:var(--fs-caption,11px); }
+.menstruacion-page .cy-log-head__status { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+
+.menstruacion-page .cy-quick-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.menstruacion-page .cy-quick-action {
+  display:flex; align-items:center; gap:9px; min-width:0; min-height:76px; padding:12px;
+  border:1px solid var(--cy-line); border-radius:var(--r-md,16px); background:var(--surface-1,#111114);
+  color:var(--text,#f4f4f5); text-align:left; cursor:pointer;
+}
+.menstruacion-page .cy-quick-action > span:nth-child(2) { display:flex; flex:1; flex-direction:column; gap:3px; min-width:0; }
+.menstruacion-page .cy-quick-action b { font-size:var(--fs-xs,12px); line-height:1.35; }
+.menstruacion-page .cy-quick-action small { color:var(--cy-muted); font-size:var(--fs-caption,11px); line-height:1.35; }
+.menstruacion-page .cy-quick-action > .ic { flex:none; color:var(--cy-muted); }
+.menstruacion-page .cy-quick-action__icon { display:grid; flex:none; place-items:center; width:36px; height:36px; border-radius:12px; background:var(--cy-coral-soft); color:var(--cy-coral); }
+.menstruacion-page .cy-quick-action:hover { border-color:color-mix(in srgb,var(--cy-coral) 42%,var(--cy-line)); }
+
+.menstruacion-page .cy-today-record,
+.menstruacion-page .cy-home-recent { padding:18px; border:1px solid var(--cy-line); border-radius:var(--r-lg,22px); background:var(--surface-1,#111114); }
+.menstruacion-page .cy-today-record > .cy-section-title,.menstruacion-page .cy-home-recent .cy-section-title { margin-top:0; }
+.menstruacion-page .cy-today-record__chips { margin:12px 0; }
+.menstruacion-page .cy-today-record__period { display:flex; align-items:center; gap:7px; margin:10px 0; color:var(--warm-rose,var(--cy-coral)); font-size:var(--fs-sm,13px); }
+.menstruacion-page .cy-today-record__detail { display:flex; justify-content:space-between; gap:16px; margin:7px 0; font-size:var(--fs-sm,13px); }
+.menstruacion-page .cy-today-record__detail span { color:var(--cy-muted); }
+.menstruacion-page .cy-today-record__note,.menstruacion-page .cy-partner-note { padding:10px 12px; border-radius:var(--r-sm,10px); background:var(--surface-2,#19191d); color:var(--cy-muted); line-height:1.5; overflow-wrap:anywhere; }
+.menstruacion-page .cy-inline-action { display:inline-flex; align-items:center; gap:5px; min-height:40px; padding:4px 0; border:0; background:transparent; color:var(--cy-coral); font:600 var(--fs-xs,12px) var(--font-ui,sans-serif); cursor:pointer; }
+.menstruacion-page .cy-section-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.menstruacion-page .cy-home-recent .cy-recent { margin-top:8px; }
+.menstruacion-page .cy-home-layout > .cy-edu-fold { margin:0; }
+
+/* Calendario compacto y detalle del día dentro de la misma pantalla. */
+.menstruacion-page .cy-cal-card { padding:12px; border-radius:var(--r-lg,22px); }
+.menstruacion-page .cy-cal-head { margin-bottom:12px; }
+.menstruacion-page .cy-cal-title { min-height:44px; border-radius:var(--r-md,16px); }
+.menstruacion-page .cy-cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.menstruacion-page .cy-cal-weekday { display:grid; place-items:center; min-height:28px; color:var(--cy-muted); font-size:var(--fs-caption,11px); }
+.menstruacion-page .cy-day { position:relative; display:grid; place-items:center; min-height:44px; padding:2px; border-radius:var(--r-sm,10px); }
+.menstruacion-page .cy-day.is-selected { outline:2px solid var(--cy-coral); outline-offset:-2px; background:var(--cy-coral-soft); }
+.menstruacion-page .cy-day.is-today .cy-day-num { font-weight:800; text-decoration:underline; text-underline-offset:3px; }
+.menstruacion-page .cy-day-mark { position:absolute; left:6px; bottom:4px; font-size:11px; line-height:1; }
+.menstruacion-page .cy-day-mark.is-period { color:var(--warm-rose,var(--cy-coral)); }
+.menstruacion-page .cy-day-mark.is-estimated { color:var(--cy-estimated-ink); }
+.menstruacion-page .cy-day-dot { right:6px; bottom:4px; }
+.menstruacion-page .cy-legend { gap:7px 12px; margin-top:12px; }
+.menstruacion-page .cy-legend li { font-size:var(--fs-caption,11px); }
+.menstruacion-page .cy-selected-day { padding:18px; border:1px solid var(--cy-line); border-radius:var(--r-lg,22px); background:var(--surface-1,#111114); }
+.menstruacion-page .cy-selected-day__head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.menstruacion-page .cy-selected-day__head h2 { margin:4px 0 12px; font:600 20px/1.25 var(--font-display,Georgia,serif); }
+.menstruacion-page .cy-selected-day__cycle { color:var(--cy-muted); font-size:var(--fs-xs,12px); text-align:right; }
+.menstruacion-page .cy-day-statuses { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.menstruacion-page .cy-day-status { display:inline-flex; align-items:center; min-height:28px; padding:4px 9px; border:1px solid var(--cy-line); border-radius:var(--r-full,999px); color:var(--cy-muted); font-size:var(--fs-caption,11px); }
+.menstruacion-page .cy-day-status.is-recorded { color:var(--warm-rose,var(--cy-coral)); }
+.menstruacion-page .cy-day-status.is-estimated,.menstruacion-page .cy-day-status.is-fertile,.menstruacion-page .cy-day-status.is-ovulation { border-style:dashed; }
+.menstruacion-page .cy-selected-day__record { display:grid; gap:8px; padding:13px 0 5px; }
+.menstruacion-page .cy-selected-day__record > b { font-size:var(--fs-sm,13px); }
+.menstruacion-page .cy-selected-day__record dl { display:grid; gap:7px; margin:0; }
+.menstruacion-page .cy-selected-day__record dl > div { display:grid; grid-template-columns:86px minmax(0,1fr); gap:10px; }
+.menstruacion-page .cy-selected-day__record dt { color:var(--cy-muted); }
+.menstruacion-page .cy-selected-day__record dd { margin:0; overflow-wrap:anywhere; }
+
+/* Registro diario: flujo y síntomas son opciones grandes, con estados accesibles. */
+.menstruacion-page .cy-form { gap:20px; }
+.menstruacion-page .cy-field legend,.menstruacion-page .cy-field > span { margin-bottom:9px; font-size:var(--fs-sm,13px); font-weight:650; }
+.menstruacion-page .cy-pills[aria-label="Intensidad del flujo"] { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.menstruacion-page .cy-flow-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:78px; padding:8px 4px; white-space:normal; }
+.menstruacion-page .cy-flow-option__icon { color:var(--warm-rose,var(--cy-coral)); font-size:22px; line-height:1; }
+.menstruacion-page .cy-flow-option.is-active,.menstruacion-page .cy-symptom-option.is-active { border-color:var(--warm-rose,var(--cy-coral)); background:color-mix(in srgb,var(--warm-rose,var(--cy-coral)) 14%,var(--surface-2,#19191d)); }
+.menstruacion-page .cy-pills[aria-label="Síntomas"] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.menstruacion-page .cy-symptom-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:84px; padding:9px 6px; text-align:center; white-space:normal; line-height:1.25; }
+.menstruacion-page .cy-symptom-option__icon { font-size:22px; line-height:1; }
+.menstruacion-page .cy-pill:focus-visible,.menstruacion-page .cy-day:focus-visible,.menstruacion-page .cy-nav-chip:focus-visible,.menstruacion-page .cy-quick-action:focus-visible { outline:2px solid var(--cy-coral); outline-offset:2px; }
+
+/* Ajustes con categorías plegables; las formas existentes siguen activas. */
+.menstruacion-page .cy-settings-fold { padding:0; overflow:hidden; }
+.menstruacion-page .cy-settings-fold__summary { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:62px; padding:14px 16px; list-style:none; cursor:pointer; }
+.menstruacion-page .cy-settings-fold__summary::-webkit-details-marker { display:none; }
+.menstruacion-page .cy-settings-fold__summary .cy-section-title { margin:0; }
+.menstruacion-page .cy-settings-fold__summary > .ic { color:var(--cy-muted); transition:transform var(--dur-fast,.15s); }
+.menstruacion-page .cy-settings-fold[open] > .cy-settings-fold__summary > .ic { transform:rotate(180deg); }
+.menstruacion-page .cy-settings-fold__body { padding:0 16px 16px; }
+.menstruacion-page .cy-settings-fold__body .cy-section-title { display:none; }
+.menstruacion-page .cy-settings-fold__body .cy-settings { padding:0; border:0; background:none; box-shadow:none; }
+.menstruacion-page .cy-settings-fold__body .cy-settings + .cy-settings { margin-top:16px; }
+
+/* La vista de pareja no tiene acciones de edición ni métricas en bloque. */
+.menstruacion-page .cy-partner-overview .cy-section-title,.menstruacion-page .cy-partner-today .cy-section-title { margin-top:0; }
+.menstruacion-page .cy-partner-values { display:flex; flex-direction:column; gap:8px; }
+.menstruacion-page .cy-partner-value { display:flex; align-items:flex-start; gap:11px; min-width:0; padding:13px 14px; border:1px solid var(--cy-line); border-radius:var(--r-md,16px); background:var(--surface-1,#111114); }
+.menstruacion-page .cy-partner-value__icon { display:grid; flex:none; place-items:center; width:34px; height:34px; border-radius:11px; background:var(--cy-coral-soft); color:var(--cy-coral); }
+.menstruacion-page .cy-partner-value > span:last-child { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.menstruacion-page .cy-partner-value small,.menstruacion-page .cy-partner-value em { color:var(--cy-muted); font-size:var(--fs-xs,12px); font-style:normal; line-height:1.45; }
+.menstruacion-page .cy-partner-value b { font-size:var(--fs-md,17px); overflow-wrap:anywhere; }
+.menstruacion-page .cy-partner-today__content { display:flex; flex-wrap:wrap; gap:7px; }
+.menstruacion-page .cy-partner-note { width:100%; margin:4px 0 0; }
+.menstruacion-page .cy-support-guide { padding:16px; border-radius:var(--r-lg,22px); }
+.menstruacion-page .cy-support-guide p { margin:6px 0 0; color:var(--cy-muted); line-height:1.5; }
+.menstruacion-page .cy-partner-history { overflow:hidden; border:1px solid var(--cy-line); border-radius:var(--r-md,16px); background:var(--surface-1,#111114); }
+.menstruacion-page .cy-partner-history > summary { display:flex; align-items:center; gap:9px; min-height:52px; padding:12px 14px; list-style:none; cursor:pointer; font-weight:650; }
+.menstruacion-page .cy-partner-history > summary::-webkit-details-marker { display:none; }
+.menstruacion-page .cy-partner-history > summary span { margin-left:auto; color:var(--cy-muted); font-size:var(--fs-xs,12px); }
+.menstruacion-page .cy-partner-history > .cy-periods,.menstruacion-page .cy-partner-log-list { margin:0; padding:0 14px 14px; }
+.menstruacion-page .cy-partner-log-list { display:grid; gap:12px; list-style:none; }
+.menstruacion-page .cy-partner-log-list > li { display:grid; gap:7px; padding-top:10px; border-top:1px solid var(--cy-line); }
+.menstruacion-page .cy-partner-log-list > li > p { margin:0; color:var(--cy-muted); white-space:pre-wrap; }
+.menstruacion-page .cy-partner-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding:0 14px 14px; }
+.menstruacion-page .cy-partner-stats p { display:flex; flex-direction:column; gap:3px; margin:0; padding:10px; border-radius:var(--r-sm,10px); background:var(--surface-2,#19191d); }
+.menstruacion-page .cy-partner-stats b { font-size:var(--fs-sm,13px); }
+.menstruacion-page .cy-partner-stats span { color:var(--cy-muted); font-size:var(--fs-caption,11px); line-height:1.35; }
+.menstruacion-page .cy-history-year { padding:12px 2px 4px; color:var(--cy-muted); font-size:var(--fs-xs,12px); font-weight:750; letter-spacing:.08em; }
+.menstruacion-page :is(.cy-history-item,.cy-recent-item,.cy-partner-history > summary,.cy-settings-fold__summary):focus-visible { outline:2px solid var(--cy-coral); outline-offset:2px; }
+
+@media (min-width:720px) {
+  .menstruacion-page .cy-cycle-overview { padding:24px 28px; }
+  .menstruacion-page .cy-cycle-overview__main { flex-direction:row; justify-content:center; gap:30px; padding:26px 0; text-align:left; }
+  .menstruacion-page .cy-cycle-ring { width:240px; }
+  .menstruacion-page .cy-cycle-ring__value { font-size:56px; }
+  .menstruacion-page .cy-cycle-overview__copy { max-width:34ch; }
+  .menstruacion-page .cy-cycle-next { flex-direction:row; flex-wrap:wrap; align-items:baseline; column-gap:16px; }
+  .menstruacion-page .cy-cycle-next > span { flex:1 1 100%; }
+  .menstruacion-page .cy-cycle-next > b { font-size:24px; }
+  .menstruacion-page .cy-cal-card { padding:20px; }
+  .menstruacion-page .cy-cal-grid { gap:7px; }
+  .menstruacion-page .cy-day { min-height:54px; }
+  .menstruacion-page .cy-settings-fold__body { padding-inline:22px; }
+}
+@media (max-width:560px) {
+  .menstruacion-page .cy-nav { gap:2px; }
+  .menstruacion-page .cy-nav-chip { gap:3px; font-size:10px; }
+  .menstruacion-page .cy-nav-chip .ic { width:14px; height:14px; }
+  .menstruacion-page .cy-pills[aria-label="Intensidad del flujo"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:360px) {
+  .menstruacion-page .cy-quick-actions { grid-template-columns:1fr; }
+  .menstruacion-page .cy-pills[aria-label="Síntomas"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .menstruacion-page .cy-selected-day__head { align-items:flex-start; flex-direction:column; }
+  .menstruacion-page .cy-partner-stats { grid-template-columns:1fr; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .menstruacion-page .cy-cycle-ring__progress,.menstruacion-page .cy-settings-fold__summary > .ic { transition:none; }
+}

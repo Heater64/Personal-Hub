@@ -128,6 +128,15 @@ test('the missing-location notice explains that the shared map can still show th
   assert.doesNotMatch(settings, /Sin permiso no hay distancia ni mapa/);
 });
 
+test('the map and the device card share the same location freshness window', async () => {
+  const location = await read('tamp/src/services/location.service.js');
+  const device = await read('tamp/src/services/device.service.js');
+
+  assert.match(location, /const STALE_MS = 15 \* 60000/);
+  assert.match(device, /const STALE_MS = 15 \* 60000/,
+    'la tarjeta no puede presentar como actual una posición que el mapa ya marca desactualizada');
+});
+
 test('the map exposes tile loading and network failures instead of staying silently dark', async () => {
   const map = await read('tamp/src/components/location/map.js');
   const css = await read('tamp/src/styles/ubicacion.css');
@@ -167,6 +176,31 @@ test('opening the map requests fresh locations from both phones', async () => {
 
   assert.match(page, /void refreshBothLocations\(\)/,
     'entrar en Dónde estáis debe pedir una posición reciente a la pareja, igual que Inicio');
+  assert.match(page, /refreshBothLocations\(undefined, \{\s*forcePartner: true,\s*promptOwn: true\s*\}\)/,
+    'Actualizar y activar Compartir son gestos explícitos: pueden pedir el permiso pendiente');
+});
+
+test('location reads stop after their sharing owner changes during a pending lookup', async () => {
+  const location = await read('tamp/src/services/location.service.js');
+  const refresh = location.slice(
+    location.indexOf('export async function refreshBothLocations'),
+    location.indexOf('/** Lugares privados de la pareja')
+  );
+  const places = location.slice(
+    location.indexOf('export async function fetchSharedPlaces'),
+    location.indexOf('export async function addSharedPlace')
+  );
+
+  assert.match(refresh, /const owner = self;/);
+  assert.match(refresh, /await resolveCoupleId\(\)\.catch\(\(\) => null\);[\s\S]*?if \(self !== owner\)/);
+  assert.match(refresh, /push\(owner,/);
+  assert.match(refresh, /requestPartner: owner\.coupleId/);
+  assert.doesNotMatch(refresh, /requestPartner: self\.coupleId/);
+
+  assert.match(places, /const owner = self;/);
+  assert.match(places, /const coupleId = await resolveCoupleId\(\)\.catch\(\(\) => null\);[\s\S]*?if \(self !== owner \|\| !coupleId\)/);
+  assert.match(places, /\.eq\('couple_id', coupleId\)/);
+  assert.doesNotMatch(places, /\.eq\('couple_id', self\.coupleId\)/);
 });
 
 test('Juntos refreshes its saved device status and follows new partner positions', async () => {

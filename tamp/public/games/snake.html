@@ -125,6 +125,23 @@
             display: block;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--coral);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint { margin: 10px 0 4px; }
 
         .toast {
@@ -487,15 +504,16 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Tablero de Snake. Usa las flechas, WASD o desliza para mover la serpiente"></canvas>
+            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Tablero de Snake. Enfócalo para usar flechas, WASD, Espacio, R o M; desliza para mover la serpiente"></canvas>
         </div>
 
         <div class="game-footer">
-            <div class="controls-hint" aria-label="Controles">Flechas / WASD · Espacio pausa · Toca y arrastra para mover</div>
+            <div class="controls-hint" aria-label="Controles">Con el tablero enfocado: flechas/WASD mover · Espacio pausa · R reinicia · M sonido · Toca y arrastra para mover</div>
             <div class="actions">
                 <button class="btn-primary" id="startBtn">▶ Jugar</button>
             </div>
         </div>
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
         <div class="game-back-nav">
             <a href="/#/juegos" class="back-btn">← Juegos</a>
@@ -505,7 +523,7 @@
     <div class="toast" id="toast"></div>
     <div class="combo-display" id="comboPopup"></div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">¡Game Over!</h2>
@@ -524,6 +542,7 @@
             // ==============================================================
 
             const canvas = document.getElementById('gameCanvas');
+            const gameAnnounce = document.getElementById('gameAnnounce');
             const ctx = canvas.getContext('2d');
             const W = canvas.width,
                 H = canvas.height;
@@ -566,6 +585,10 @@
             const pauseBtn = document.getElementById('pauseBtn');
             const soundBtn = document.getElementById('soundBtn');
             const comboPopup = document.getElementById('comboPopup');
+
+            function announceGameStatus(message) {
+                gameAnnounce.textContent = message;
+            }
 
             highScoreDisplay.textContent = highScore;
 
@@ -676,6 +699,7 @@
                 updateStartBtn();
                 updateUI();
                 syncTheme();
+                announceGameStatus('Tablero listo. Pulsa Jugar para empezar.');
             }
 
             // --- Comida ---
@@ -1027,6 +1051,7 @@
                 snake.unshift(head);
 
                 let ate = false;
+                let ateSpecial = false;
                 if (food && head.x === food.x && head.y === food.y) {
                     ate = true;
                     score++;
@@ -1058,6 +1083,7 @@
 
                 if (specialFood && head.x === specialFood.x && head.y === specialFood.y) {
                     ate = true;
+                    ateSpecial = true;
                     score += 3;
                     comboCount += 2;
                     showCombo(comboCount);
@@ -1085,6 +1111,12 @@
                         localStorage.setItem('snakeBestLength', bestLength);
                     }
                 }
+
+                if (ateSpecial) {
+                    announceGameStatus(`Comida especial obtenida. Puntuación: ${score}. Longitud: ${snake.length}.`);
+                } else if (ate) {
+                    announceGameStatus(`Comida obtenida. Puntuación: ${score}. Longitud: ${snake.length}.`);
+                }
             }
 
             // --- Game Over ---
@@ -1109,7 +1141,16 @@
                 document.getElementById('msgTitle').textContent = title;
                 document.getElementById('msgText').textContent = text;
                 document.getElementById('msgBtn').textContent = 'Reintentar';
-                document.getElementById('gameMessage').classList.add('show');
+                const gameMessage = document.getElementById('gameMessage');
+                gameMessage.classList.add('show');
+                // _postgame.js agrupa los botones en la fila de acciones al
+                // observar .show; enfocar después evita que ese movimiento
+                // del botón quite el foco recién asignado.
+                requestAnimationFrame(() => {
+                    if (gameMessage.classList.contains('show')) {
+                        document.getElementById('msgBtn').focus({ preventScroll: true });
+                    }
+                });
             }
 
             function hideMessage() {
@@ -1124,7 +1165,10 @@
 
             // Permite consultar el tablero y decidir qué hacer después de
             // perder, sin obligar a iniciar otra partida.
-            document.getElementById('msgStayBtn').addEventListener('click', hideMessage);
+            document.getElementById('msgStayBtn').addEventListener('click', () => {
+                hideMessage();
+                startBtn.focus({ preventScroll: true });
+            });
 
             // --- Botón único: Jugar ⇄ Reiniciar ---
             function updateStartBtn() {
@@ -1149,6 +1193,8 @@
                 updateStartBtn();
                 prevPositions = snake.map(s => ({ ...s }));
                 syncTheme();
+                canvas.focus({ preventScroll: true });
+                announceGameStatus('Partida iniciada. Usa las flechas o WASD para mover la serpiente.');
             }
 
             function resetGame() {
@@ -1178,6 +1224,7 @@
                 pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
                 pauseBtn.title = paused ? 'Reanudar (Espacio)' : 'Pausa (Espacio)';
                 sfxPause();
+                announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
                 if (!paused) {
                     lerpFactor = 0;
                     prevPositions = snake.map(s => ({ ...s }));
@@ -1209,6 +1256,12 @@
             });
 
             document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && document.getElementById('gameMessage').classList.contains('show')) {
+                    hideMessage();
+                    startBtn.focus({ preventScroll: true });
+                    return;
+                }
+                if (document.activeElement !== canvas) return;
                 const key = e.key;
                 if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'W', 'a', 'A', 's', 'S', 'd', 'D', ' '].includes(key)) {
                     e.preventDefault();

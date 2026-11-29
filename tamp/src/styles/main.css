@@ -345,6 +345,12 @@ hr {
 .pwa-toast--hiding { opacity: 0; }
 .pwa-toast-icon { font-size: 14px; }
 
+/* The login screen has no bottom navigation; keep connection notices below
+   its footer instead of reserving space for the app's usual bottom bar. */
+body:has(.login-page) .pwa-toast-container {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
 @media (max-width: 480px) {
   .pwa-install-banner,
   .pwa-update-banner { bottom: 12px; padding: 12px 14px; }

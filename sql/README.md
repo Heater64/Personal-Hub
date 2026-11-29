@@ -58,6 +58,8 @@ Los archivos **dependen entre sí** — ejecútalos en orden numérico.
 | **045** | `045_reliable_geofence_accuracy.sql` | Descarta lecturas imprecisas y exige certeza GPS al entrar en un sitio | actualiza RPC privada |
 | **046** | `046_sorpresas_organizador_privado.sql` | **Organizador de Mis sorpresas: personas privadas por usuario, regalos ligados a personas propias, campos de ocasión/tienda/precio real/archivo y presupuesto mensual por cuenta** | 🔴 privacidad / columnas + tabla nueva |
 | 048 | `048_checkin_sueno.sql` | Check-in diario de sueño en `cycle_daily_logs`; el RPC de pareja lo devuelve solo cuando Princesa autoriza `sleep_quality` | añade marcador + actualiza RPC |
+| **049** | `049_cycle_partner_minimized_snapshot.sql` | Reduce la respuesta del resumen de pareja a datos derivados y campos autorizados; las fechas originales solo salen con permiso `period`. Añade consentimiento independiente para avisos del ciclo, apagado por defecto | actualiza RPC + añade columna |
+| **050** | `050_location_fix_order.sql` | Evita que un latido con GPS antiguo sobrescriba una posición más reciente en `couple_locations`; conserva batería, red y hora de envío | trigger BEFORE UPDATE |
 
 ---
 
@@ -88,6 +90,8 @@ Aplica `044_scope_place_events_to_current_couple.sql` antes de publicar la API
 actualizada. La llamada de la API ahora incluye el id de la pareja y la función
 rechaza eventos pendientes que no pertenezcan a la membresía actual; la función
 de finalización también limita los cambios a ese id de pareja.
+
+Aplica `050_location_fix_order.sql` después de `029_pareja_ubicacion.sql`. Protege la fila compartida cuando web y Android escriben a la vez y un latido nativo llega con un GPS anterior al ya guardado; no recupera posiciones retiradas ni cambia RLS, permisos o preferencias.
 
 Aplica `045_reliable_geofence_accuracy.sql` después de la 044. Las geocercas
 ignoran lecturas sin precisión o con error superior a 100 m; para avisar de una

@@ -8,7 +8,6 @@ import '../styles/openwhen.css';
 import { icon, openSheet, closeSheets, toast } from '../components/ui.js';
 import { userStore } from '../stores/user.store.js';
 import { createLightbox, openLightbox, closeLightbox } from '../components/MediaLightbox.js';
-import { renderPageHeader } from '../components/PageHeader.js';
 import { escapeHtml, safeUrl } from '../utils/escape.js';
 import { getUserPref, setUserPref } from '../utils/userStorage.js';
 import { OPENWHEN_READ_PREFIX } from '../utils/stats-metrics.js';
@@ -217,7 +216,11 @@ export function OpenWhenPage(router) {
   const requestedLetterId = typeof query.letter === 'string' && /^[\w-]{1,120}$/.test(query.letter) ? query.letter : '';
   let requestedLetterOpened = false;
   let pageActive = true;
-  let view = 'landing'; // 'landing' | category id
+  let view = 'landing'; // landing | category id | drafts | envelope | reader
+  let activeLetterId = '';
+  let categoryFilter = 'all';
+  let categoryScrollTop = 0;
+  let openingTimer = 0;
   let seen = loadSeen();
   let seenUpdates = readSeenUpdates();
   let letters = LETTERS; // se reemplaza con la lista fusionada tras cargar el Admin
@@ -228,8 +231,12 @@ export function OpenWhenPage(router) {
     return letter?.status === 'pronto';
   }
 
+  function availableLetters() {
+    return letters.filter(l => !isDraft(l));
+  }
+
   function visibleLetters() {
-    return userStore.isAdmin ? letters : letters.filter(l => !isDraft(l));
+    return userStore.isAdmin ? letters : availableLetters();
   }
 
   function catIdsWithLetters() {
@@ -265,7 +272,7 @@ export function OpenWhenPage(router) {
   }
 
   function lettersOf(catId) {
-    return visibleLetters().filter(l => l.category === catId);
+    return availableLetters().filter(l => l.category === catId);
   }
 
   function isNew(letter) {
@@ -286,7 +293,7 @@ export function OpenWhenPage(router) {
   }
 
   function newTotal() {
-    return visibleLetters().filter(isNew).length;
+    return availableLetters().filter(isNew).length;
   }
 
   /* ---------- helpers de texto ---------- */
@@ -348,7 +355,6 @@ export function OpenWhenPage(router) {
   }
 
   function letterCard(letter) {
-    const meta = TYPE_META[letter.type] || TYPE_META.carta;
     const fresh = isNew(letter);
     const draft = isDraft(letter);
     const updated = !draft && !fresh && isUpdated(letter);
@@ -375,32 +381,21 @@ export function OpenWhenPage(router) {
     // quedaban fuera. Un div con role="button" (más la activación de
     // teclado del listener de keydown) deja los botones interiores válidos.
     const adminActions = userStore.isAdmin
-      ? `<div class="ow-card__admin">
-          <button type="button" class="ow-card-action-btn" data-edit-letter="${letter.id}" title="Editar carta">${icon('edit', 14)}</button>
-          <button type="button" class="ow-card-action-btn is-delete" data-delete-letter="${letter.id}" title="Eliminar carta">${icon('trash', 14)}</button>
-        </div>`
+      ? `<details class="ow-card__admin"><summary class="ow-card-action-btn" aria-label="Más acciones para ${escapeHtml(letter.title)}">${icon('more', 17)}</summary>
+          <div class="ow-card__menu"><button type="button" data-edit-letter="${letter.id}">${icon('edit',14)} Editar</button><button type="button" class="is-delete" data-delete-letter="${letter.id}">${icon('trash',14)} Eliminar</button></div>
+        </details>`
       : '';
 
     return `
-      <div class="ow-card${fresh ? ' is-new' : ''}${draft ? ' is-draft' : ''}" role="button" tabindex="0" data-open="${letter.id}">
+      <article class="ow-card${fresh ? ' is-new' : ''}${draft ? ' is-draft' : ''}">
         ${adminActions}
-        <span class="ow-card__ic">${meta.emoji}</span>
-        <span class="ow-card__body">
-          <span class="ow-card__top">
-            <b>${escapeHtml(letter.title)}</b>
-            ${draft
-              ? '<span class="ow-card__draft">Pronto</span>'
-              : fresh
-                ? '<span class="ow-card__badge">Nueva</span>'
-                : updated
-                  ? '<span class="ow-card__updated">Actualizada</span>'
-                  : `<span class="ow-card__seen" aria-label="Vista">${icon('check', 13)}</span>`}
-          </span>
-          <span class="ow-card__note">${escapeHtml(letter.note)}</span>
-        </span>
-        ${media}${videoThumb}
-        <span class="ow-card__go">${openLabel(letter)} ${icon('chev', 14)}</span>
-      </div>`;
+        <button type="button" class="ow-card__open" data-open="${letter.id}">
+          <span class="ow-card__envelope">${envelopeSvg(fresh ? 'closed' : 'open')}</span>
+          <span class="ow-card__body"><span class="ow-card__top"><b>${escapeHtml(letter.title)}</b>
+            ${draft ? '<span class="ow-card__draft">Pronto</span>' : fresh ? '<span class="ow-card__badge">Sin abrir</span>' : updated ? '<span class="ow-card__updated">Actualizada</span>' : `<span class="ow-card__seen" aria-label="Leída">${icon('check', 13)}</span>`}
+          </span><span class="ow-card__note">${escapeHtml(letter.note || '')}</span><span class="ow-card__go">${openLabel(letter)} ${icon('chev', 14)}</span></span>
+        </button>${media}${videoThumb}
+      </article>`;
   }
 
   function catCard(cat) {
@@ -408,7 +403,7 @@ export function OpenWhenPage(router) {
     const freshCat = isNewCategory(cat.id);
     const updatedCat = !freshCat && !userStore.isAdmin && lettersOf(cat.id).some(isUpdated);
     return `
-      <button class="ow-cat${freshCat ? ' is-new' : ''}" data-cat="${cat.id}">
+      <button class="ow-cat ow-cat--${cat.id}${freshCat ? ' is-new' : ''}" data-cat="${cat.id}">
         <span class="ow-cat__ic">${cat.emoji}</span>
         <span class="ow-cat__body">
           <b>${escapeHtml(cat.title)}</b>
@@ -423,15 +418,10 @@ export function OpenWhenPage(router) {
 
   /* ---------- vistas ---------- */
   function landingHTML() {
-    const list = visibleLetters();
-    const cats = CATEGORIES.filter(c => totalOf(c.id) > 0);
+    const list = availableLetters();
+    const cats = CATEGORIES;
     const n = list.filter(isNew).length;
     const drafts = userStore.isAdmin ? letters.filter(isDraft) : [];
-    const base = n > 0
-      ? `${list.length} cartas · ${n} sin ver`
-      : `${list.length} ${list.length === 1 ? 'carta' : 'cartas'} · todo visto`;
-    const sub = drafts.length ? `${base} · ${drafts.length} por escribir` : base;
-
     const adminBtn = userStore.isAdmin
       ? `<button type="button" class="ow-admin-btn" data-new-letter>
           ${icon('plus', 15)} <span>Escribir carta</span>
@@ -439,32 +429,27 @@ export function OpenWhenPage(router) {
       : '';
 
     return `
-      ${renderPageHeader({
-        title: 'Open When',
-        subtitle: sub,
-        actions: adminBtn,
-        actionsClassName: 'head-actions ow-head-actions',
-      })}
-
-      ${drafts.length ? `
-        <section class="ow-section">
-          <p class="section-title">Por escribir <span class="section-title__aside">${drafts.length}</span></p>
-          <p class="ow-drafts-hint">Solo lo ves tú: estas cartas no aparecen para ella.</p>
-          <div class="ow-grid">${drafts.map(letterCard).join('')}</div>
-        </section>` : ''}
-
-      <section class="ow-section">
-        <p class="section-title">¿Qué necesitas?</p>
+      <header class="ow-page-head">
+        <div><h1>Open When</h1><p>Palabras para cuando las necesites</p></div>${adminBtn}
+      </header>
+      <section class="ow-hero" aria-label="Bienvenida a Open When">
+        <div class="ow-hero__copy"><span>Para cuando lo necesites</span><h2>Una carta para cada momento</h2>
+          <p><b>${list.length}</b> ${list.length === 1 ? 'carta' : 'cartas'} disponibles <i aria-hidden="true">·</i> <b>${n}</b> sin abrir</p>
+          <button class="ow-hero__action" type="button" data-explore>Explorar cartas ${icon('chev', 15)}</button>
+        </div>${envelopeSvg('hero')}
+      </section>
+      <section class="ow-section" id="owCategories">
+        <div class="ow-section-head"><div><h2>¿Qué necesitas hoy?</h2><p>Encuentra una carta para este momento</p></div></div>
         <div class="ow-cats">${cats.map(catCard).join('')}</div>
-      </section>`;
+      </section>
+      ${userStore.isAdmin ? `<button class="ow-drafts-access" type="button" data-drafts><span class="ow-drafts-access__icon">${icon('edit', 20)}</span><span><small>Solo para ti</small><b>Mis borradores</b><small>${plural(drafts.length, 'carta', 'cartas')} pendientes</small></span>${icon('chev', 16)}</button>` : ''}`;
   }
 
   function categoryHTML(catId) {
     const cat = CATEGORIES.find(c => c.id === catId);
     if (!cat) return landingHTML();
     const all = lettersOf(catId);
-    const news = all.filter(isNew);
-    const olds = all.filter(l => !isNew(l));
+    const shown = all.filter(l => categoryFilter === 'all' || (categoryFilter === 'new' ? isNew(l) : !isNew(l)));
 
     const adminBtn = userStore.isAdmin
       ? `<button type="button" class="ow-admin-btn" data-new-letter="${catId}">
@@ -473,28 +458,35 @@ export function OpenWhenPage(router) {
       : '';
 
     return `
-      ${renderPageHeader({
-        title: `${cat.emoji} ${cat.title}`,
-        subtitle: cat.tagline,
-        back: true,
-        backLabel: 'Volver a Open When',
-        actions: adminBtn,
-        actionsClassName: 'head-actions ow-head-actions',
-      })}
+      <header class="ow-subhead"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><span class="ow-subhead__icon ow-cat--${cat.id}">${cat.emoji}</span><div><h1>${escapeHtml(cat.title)}</h1><p>${plural(all.length, 'carta', 'cartas')} · ${plural(newOf(catId).length, 'sin abrir', 'sin abrir')}</p></div>${adminBtn}</header>
+      <p class="ow-category-intro">${escapeHtml(cat.tagline || '')}</p>
+      <div class="ow-filters" role="group" aria-label="Filtrar cartas">
+        ${[['all','Todas'],['new','Sin abrir'],['read','Leídas']].map(([value,label]) => `<button type="button" data-filter="${value}" aria-pressed="${categoryFilter === value}">${label}<span>${value === 'all' ? all.length : value === 'new' ? all.filter(isNew).length : all.filter(l => !isNew(l)).length}</span></button>`).join('')}
+      </div>
+      ${shown.length ? `<div class="ow-grid">${shown.map(letterCard).join('')}</div>` : `<div class="ow-all-seen">${all.length ? 'No hay cartas en este filtro.' : 'Aquí todavía no hay cartas.'}</div>`}`;
+  }
 
-      ${news.length ? `
-        <section class="ow-section">
-          <p class="section-title">Nuevas <span class="section-title__aside">${news.length}</span></p>
-          <div class="ow-grid">${news.map(letterCard).join('')}</div>
-        </section>` : ''}
+  function envelopeSvg(kind = 'closed') {
+    return `<svg class="ow-envelope ow-envelope--${kind}" viewBox="0 0 120 90" aria-hidden="true"><rect class="ow-env-paper" x="31" y="8" width="58" height="58" rx="4"/><path class="ow-env-paper-line" d="M42 25h36M42 35h29M42 45h33"/><rect class="ow-env-body" x="10" y="27" width="100" height="55" rx="8"/><path class="ow-env-flap" d="M12 31 60 58 108 31 60 42Z"/><path class="ow-env-fold" d="M12 78l34-25m28 0 34 25"/><circle class="ow-env-seal" cx="60" cy="56" r="8"/></svg>`;
+  }
 
-      ${olds.length ? `
-        <section class="ow-section">
-          <p class="section-title">Vistas <span class="section-title__aside">${olds.length}</span></p>
-          <div class="ow-grid">${olds.map(letterCard).join('')}</div>
-        </section>` : ''}
+  function draftsHTML() {
+    if (!userStore.isAdmin) return landingHTML();
+    const drafts = letters.filter(isDraft);
+    return `<header class="ow-subhead"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><div><h1>Mis borradores</h1><p>${plural(drafts.length, 'carta', 'cartas')} pendientes</p></div><button class="ow-admin-btn" data-new-draft>${icon('plus', 15)} Crear borrador</button></header>
+      <p class="ow-drafts-private">Solo tú puedes ver estas cartas. No aparecen en la colección.</p>
+      <div class="ow-draft-list">${drafts.length ? drafts.map(letter => `<article class="ow-draft-row"><span class="ow-draft-row__icon">${envelopeSvg('closed')}</span><div class="ow-draft-row__copy"><b>${escapeHtml(letter.title)}</b>${letter.note ? `<p>${escapeHtml(letter.note)}</p>` : ''}</div><button class="ow-draft-continue" data-edit-letter="${letter.id}">Continuar escribiendo</button><details class="ow-card__admin ow-draft-menu"><summary class="ow-card-action-btn" aria-label="Más acciones para ${escapeHtml(letter.title)}">${icon('more',17)}</summary><div class="ow-card__menu"><button type="button" data-edit-letter="${letter.id}">${icon('edit',14)} Editar</button><button type="button" class="is-delete" data-delete-letter="${letter.id}">${icon('trash',14)} Eliminar</button></div></details></article>`).join('') : '<div class="ow-all-seen">No hay borradores.</div>'}</div>`;
+  }
 
-      ${!all.length ? `<div class="ow-all-seen">Aquí todavía no hay cartas.</div>` : ''}`;
+  function letterScreen() {
+    const letter = letterById(activeLetterId);
+    if (!letter || isDraft(letter)) return landingHTML();
+    const opened = view === 'reader';
+    const media = letter.media ? mediaWidget(letter) : '';
+    const dateValue = letter.date || letter.createdAt;
+    const date = dateValue && !Number.isNaN(Date.parse(dateValue)) ? `<time>${new Intl.DateTimeFormat('es-ES', { dateStyle: 'long' }).format(new Date(dateValue))}</time>` : '';
+    if (!opened) return `<header class="ow-subhead"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><div><h1>${escapeHtml(letter.title)}</h1><p>Carta sin abrir</p></div></header><section class="ow-open-gate">${envelopeSvg('gate')}<button class="ow-open-action" data-open-envelope>Abrir carta</button><button class="ow-skip-open" data-skip-open>Omitir animación</button></section>`;
+    return `<header class="ow-subhead"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><div><h1>${escapeHtml(letter.title)}</h1><p>Open When</p></div></header><article class="ow-reader-paper"><div class="ow-reader-mark" aria-hidden="true">${envelopeSvg('open')}</div><h2>${escapeHtml(letter.title)}</h2>${date}<div class="ow-reader-message">${letter.message ? escapeHtml(letter.message).replace(/\n/g, '<br>') : '<em class="ow-sheet__empty">Todavía sin escribir.</em>'}</div>${media}</article>`;
   }
 
   /* ---------- visor de fotos (el compartido de la app) ---------- */
@@ -561,105 +553,97 @@ export function OpenWhenPage(router) {
 
   function render() {
     stopAllMedia();
-    page.innerHTML = view === 'landing' ? landingHTML() : categoryHTML(view);
+    if (view === 'landing') page.innerHTML = landingHTML();
+    else if (view === 'drafts') page.innerHTML = draftsHTML();
+    else if (view === 'envelope' || view === 'reader') page.innerHTML = letterScreen();
+    else page.innerHTML = categoryHTML(view);
+  }
+
+  function mainScroller() {
+    return page.closest('.main') || document.querySelector('.main') || page;
   }
 
   /* ---------- acciones ---------- */
-  function updateCounts() {
-    page.querySelectorAll('[data-cat-count]').forEach(el => {
-      const n = newOf(el.dataset.catCount).length;
-      el.textContent = countText(el.dataset.catCount);
-    });
-  }
-
-  /** Abre una carta en el bottom sheet del sistema. */
+  /** Abre la vista de sobre o la lectura, según el estado persistido. */
   function openLetter(id) {
     const letter = letterById(id);
     if (!letter) return;
     if (isDraft(letter) && !userStore.isAdmin) return;
-    // Abrir una carta cuenta como conocer su categoría (p. ej. desde el aviso).
-    seenCats = markCategorySeen(letter.category);
-
-    const wasNew = !seen.includes(id);
-    const wasUpdated = isUpdated(letter);
-    if (letter.updatedAt) seenUpdates = markUpdateSeen(id, letter.updatedAt);
-    if (wasNew) {
-      seen.push(id);
-      persist();
-      // Rastro para el panel: `analytics_visits` solo lo puede leer el admin,
-      // así que abrir una carta se registra como visita a una ruta reservada.
-      db.trackVisit(`${OPENWHEN_READ_PREFIX}${id}`).catch(() => {});
+    if (CATEGORIES.some(c => c.id === view)) {
+      categoryScrollTop = mainScroller().scrollTop;
+      history.replaceState({ ...(history.state || {}), __owScroll: categoryScrollTop, __owFilter: categoryFilter }, '');
     }
-    // Repinta antes de abrir el sheet: así la carta pasa sola a "Vistas" (o
-    // pierde el aviso de «Actualizada») y los contadores quedan al día.
-    if (wasNew || wasUpdated) render();
+    activeLetterId = id;
+    view = isNew(letter) ? 'envelope' : 'reader';
+    if (view === 'reader') {
+      seenCats = markCategorySeen(letter.category);
+      if (letter.updatedAt) seenUpdates = markUpdateSeen(letter.id, letter.updatedAt);
+    }
+    history.pushState({ ...(history.state || {}), __phInPage: true, __owView: view, __owLetter: id }, '');
+    render();
+  }
 
-    const meta = TYPE_META[letter.type] || TYPE_META.carta;
-    openSheet(letter.title, () => {
-      const body = document.createElement('div');
-      body.className = 'ow-sheet';
-
-      const msg = document.createElement('p');
-      msg.className = 'ow-sheet__msg';
-      msg.innerHTML = letter.message
-        ? escapeHtml(letter.message).replace(/\n/g, '<br>')
-        : '<em class="ow-sheet__empty">Todavía sin escribir.</em>';
-      body.appendChild(msg);
-
-      if (letter.media) body.insertAdjacentHTML('beforeend', mediaWidget(letter));
-
-      const sign = document.createElement('p');
-      sign.className = 'ow-sheet__sign';
-      sign.textContent = '— Con todo mi cariño: Peluchito';
-      body.appendChild(sign);
-
-      // La hoja vive fuera de la página en el DOM, así que los clics del
-      // multimedia (play, fotos, vídeo) no llegan al listener delegado de la
-      // página: se cablean aquí, igual que los botones de las otras hojas.
-      body.addEventListener('click', (e) => {
-        const photo = e.target.closest('[data-photo]');
-        if (photo) {
-          e.stopPropagation();
-          openAlbum(photo.dataset.photo, parseInt(photo.dataset.idx, 10) || 0);
-          return;
-        }
-        const video = e.target.closest('[data-video]');
-        if (video) {
-          e.stopPropagation();
-          openVideo(video.dataset.video);
-          return;
-        }
-        const play = e.target.closest('[data-play]');
-        if (play) {
-          e.stopPropagation();
-          toggleAudio(play.dataset.play);
-        }
-      });
-
-      return body;
-    }, stopAllMedia);
+  function revealLetter(skipAnimation = false) {
+    if (view !== 'envelope') return;
+    const finish = () => {
+      if (view !== 'envelope') return;
+      const letter = letterById(activeLetterId);
+      if (!letter) return;
+      const id = letter.id;
+      seenCats = markCategorySeen(letter.category);
+      if (letter.updatedAt) seenUpdates = markUpdateSeen(letter.id, letter.updatedAt);
+      if (isNew(letter)) {
+        seen.push(id);
+        persist();
+        db.trackVisit(`${OPENWHEN_READ_PREFIX}${id}`).catch(() => {});
+      }
+      view = 'reader';
+      history.replaceState({ ...(history.state || {}), __owView: 'reader', __owLetter: letter.id }, '');
+      render();
+    };
+    if (openingTimer) {
+      if (!skipAnimation) return;
+      window.clearTimeout(openingTimer);
+      openingTimer = 0;
+      finish();
+      return;
+    }
+    const gate = page.querySelector('.ow-open-gate');
+    gate?.classList.add('is-opening');
+    if (skipAnimation || window.matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+    else openingTimer = window.setTimeout(() => { openingTimer = 0; finish(); }, 360);
   }
 
   function goToCategory(catId) {
     if (!CATEGORIES.find(c => c.id === catId)) return;
     seenCats = markCategorySeen(catId);
     view = catId;
+    categoryFilter = 'all';
+    categoryScrollTop = 0;
     render();
-    page.scrollTop = 0;
+    mainScroller().scrollTop = 0;
     // Entrada de historial propia: Atrás vuelve al listado de Open When
     // en vez de sacar al usuario de la página.
-    history.pushState({ ...(history.state || {}), __phInPage: true, __owView: catId }, '');
+    history.pushState({ ...(history.state || {}), __phInPage: true, __owView: catId, __owScroll: 0, __owFilter: 'all' }, '');
+  }
+
+  function goToDrafts() {
+    if (!userStore.isAdmin) return;
+    view = 'drafts';
+    history.pushState({ ...(history.state || {}), __phInPage: true, __owView: 'drafts' }, '');
+    render();
+    mainScroller().scrollTop = 0;
   }
 
 
   /* ---------- Editor In-Situ (Admin) ---------- */
-  function openEditor(letterToEdit = null, defaultCat = null) {
+  function openEditor(letterToEdit = null, defaultCat = null, defaultStatus = '') {
     if (!userStore.isAdmin) return;
     const isNew = !letterToEdit;
     const initialCat = letterToEdit?.category || defaultCat || CATEGORIES[0].id;
     const initialType = letterToEdit?.type || 'carta';
     const initialMediaKind = letterToEdit?.media?.kind || '';
-    const initialStatus = letterToEdit?.status === 'pronto' ? 'pronto' : '';
+    const initialStatus = letterToEdit?.status === 'pronto' || defaultStatus === 'pronto' ? 'pronto' : '';
 
     openSheet(isNew ? 'Escribir nueva carta' : 'Editar carta', () => {
       const container = document.createElement('div');
@@ -667,22 +651,22 @@ export function OpenWhenPage(router) {
 
       container.innerHTML = `
         <div class="ow-form-field">
-          <label>Título (Ábrela cuando...)</label>
+          <label for="owTitle">Título (Ábrela cuando...)</label>
           <input type="text" id="owTitle" placeholder="Ej: ...estés triste y me extrañes" value="${escapeHtml(letterToEdit?.title || '')}" />
         </div>
         <div class="ow-form-field">
-          <label>Subtítulo / Nota corta</label>
+          <label for="owNote">Subtítulo / Nota corta</label>
           <input type="text" id="owNote" placeholder="Ej: Para leer con una taza de café" value="${escapeHtml(letterToEdit?.note || '')}" />
         </div>
         <div class="ow-form-grid">
           <div class="ow-form-field">
-            <label>Categoría</label>
+            <label for="owCategory">Categoría</label>
             <select id="owCategory">
               ${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === initialCat ? 'selected' : ''}>${c.emoji} ${escapeHtml(c.title)}</option>`).join('')}
             </select>
           </div>
           <div class="ow-form-field">
-            <label>Tipo de carta</label>
+            <label for="owType">Tipo de carta</label>
             <select id="owType">
               <option value="carta" ${initialType === 'carta' ? 'selected' : ''}>💌 Carta</option>
               <option value="mensaje" ${initialType === 'mensaje' ? 'selected' : ''}>💬 Mensaje</option>
@@ -693,18 +677,18 @@ export function OpenWhenPage(router) {
           </div>
         </div>
         <div class="ow-form-field">
-          <label>Estado</label>
+          <label for="owStatus">Estado</label>
           <select id="owStatus">
             <option value="" ${!initialStatus ? 'selected' : ''}>Lista para ella</option>
             <option value="pronto" ${initialStatus ? 'selected' : ''}>Pronto · todavía sin escribir</option>
           </select>
         </div>
         <div class="ow-form-field">
-          <label>Contenido del mensaje</label>
+          <label for="owMessage">Contenido del mensaje</label>
           <textarea id="owMessage" rows="6" placeholder="Escribe aquí tus palabras más bonitas...">${escapeHtml(letterToEdit?.message || '')}</textarea>
         </div>
         <div class="ow-form-field">
-          <label>Multimedia (opcional)</label>
+          <label for="owMediaKind">Multimedia (opcional)</label>
           <select id="owMediaKind">
             <option value="" ${!initialMediaKind ? 'selected' : ''}>Sin multimedia</option>
             <option value="audio" ${initialMediaKind === 'audio' ? 'selected' : ''}>🎙️ Audio (URL directa mp3)</option>
@@ -731,7 +715,7 @@ export function OpenWhenPage(router) {
           const currentUrl = (letterToEdit?.media?.kind === val ? letterToEdit.media.url : '') || '';
           extraDiv.innerHTML = `
             <div class="ow-form-field">
-              <label>URL del ${val === 'audio' ? 'Audio' : 'Vídeo'}</label>
+              <label for="owMediaUrl">URL del ${val === 'audio' ? 'Audio' : 'Vídeo'}</label>
               <input type="url" id="owMediaUrl" placeholder="https://..." value="${escapeHtml(currentUrl)}" />
             </div>
           `;
@@ -739,7 +723,7 @@ export function OpenWhenPage(router) {
           const urls = (letterToEdit?.media?.kind === 'album' ? (letterToEdit.media.urls || []).join('\n') : '');
           extraDiv.innerHTML = `
             <div class="ow-form-field">
-              <label>URLs de las imágenes (una por línea)</label>
+              <label for="owMediaUrls">URLs de las imágenes (una por línea)</label>
               <textarea id="owMediaUrls" rows="3" placeholder="https://...\nhttps://...">${escapeHtml(urls)}</textarea>
             </div>
           `;
@@ -747,7 +731,7 @@ export function OpenWhenPage(router) {
           const melody = letterToEdit?.media?.melody || 'cuna';
           extraDiv.innerHTML = `
             <div class="ow-form-field">
-              <label>Melodía de la cajita</label>
+              <label for="owMelody">Melodía de la cajita</label>
               <select id="owMelody">
                 <option value="cuna" ${melody === 'cuna' ? 'selected' : ''}>Estrellita dónde estás</option>
                 <option value="alegre" ${melody === 'alegre' ? 'selected' : ''}>Campanitas alegres</option>
@@ -761,10 +745,14 @@ export function OpenWhenPage(router) {
 
       kindSelect.addEventListener('change', updateMediaExtra);
       updateMediaExtra();
+      container.addEventListener('input', () => { container.dataset.dirty = 'true'; });
+      container.addEventListener('change', () => { container.dataset.dirty = 'true'; });
 
       container.querySelector('#owCancelBtn').addEventListener('click', closeSheets);
 
-      container.querySelector('#owSaveBtn').addEventListener('click', async () => {
+      container.querySelector('#owSaveBtn').addEventListener('click', async (event) => {
+        const saveButton = event.currentTarget;
+        if (saveButton.disabled) return;
         const title = container.querySelector('#owTitle').value.trim();
         const message = container.querySelector('#owMessage').value.trim();
         const note = container.querySelector('#owNote').value.trim();
@@ -775,6 +763,8 @@ export function OpenWhenPage(router) {
         const status = container.querySelector('#owStatus')?.value === 'pronto' ? 'pronto' : '';
         if (!title) { toast('Por favor introduce un título'); return; }
         if (!message && !status) { toast('Escribe el mensaje o marca la carta como «Pronto»'); return; }
+        saveButton.disabled = true;
+        saveButton.textContent = 'Guardando…';
 
         let media = null;
         if (mediaKind === 'audio' || mediaKind === 'video') {
@@ -817,17 +807,24 @@ export function OpenWhenPage(router) {
         }
 
         try {
-          await db.saveOpenWhenLetters(nextCustom);
+        await db.saveOpenWhenLetters(nextCustom);
+          container.dataset.dirty = '';
           letters = await loadAllOpenWhenLetters();
           render();
           closeSheets();
           toast(isNew ? 'Carta guardada con éxito ♥' : 'Carta actualizada correctamente ✓');
         } catch (err) {
+          saveButton.disabled = false;
+          saveButton.textContent = isNew ? 'Guardar carta' : 'Actualizar';
           toast('Error al guardar carta: ' + (err.message || 'Error desconocido'));
         }
       });
 
       return container;
+    }, () => {
+      const form = document.querySelector('.ow-editor-form');
+      if (!form) return true;
+      return !form.dataset.dirty || confirm('Hay cambios sin guardar. ¿Quieres cerrar el editor?');
     });
   }
 
@@ -851,10 +848,19 @@ export function OpenWhenPage(router) {
 
   /* ---------- eventos ---------- */
   page.addEventListener('click', (e) => {
+    const explore = e.target.closest('[data-explore]');
+    if (explore) { page.querySelector('#owCategories')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (e.target.closest('[data-drafts]')) { goToDrafts(); return; }
+    if (e.target.closest('[data-new-draft]')) { openEditor(null, null, 'pronto'); return; }
+    if (e.target.closest('[data-open-envelope]')) { revealLetter(); return; }
+    if (e.target.closest('[data-skip-open]')) { revealLetter(true); return; }
+    const filter = e.target.closest('[data-filter]');
+    if (filter) { categoryFilter = filter.dataset.filter; render(); return; }
+
     const newBtn = e.target.closest('[data-new-letter]');
     if (newBtn) {
       e.stopPropagation();
-      openEditor(null, newBtn.dataset.newLetter || null);
+      openEditor(null, newBtn.dataset.newLetter || null, view === 'drafts' ? 'pronto' : '');
       return;
     }
 
@@ -922,23 +928,22 @@ export function OpenWhenPage(router) {
   // goToCategory) y acaba en el listado de Open When.
   function onPopState() {
     const target = history.state?.__owView;
-    const next = CATEGORIES.find(c => c.id === target) ? target : 'landing';
+    const next = ['drafts', 'envelope', 'reader'].includes(target) || CATEGORIES.some(c => c.id === target) ? target : 'landing';
     if (next === view) return;
     view = next;
+    if (CATEGORIES.some(c => c.id === next)) {
+      categoryFilter = history.state?.__owFilter || 'all';
+      categoryScrollTop = Number(history.state?.__owScroll) || 0;
+    }
+    if (history.state?.__owLetter) activeLetterId = history.state.__owLetter;
     render();
-    page.scrollTop = 0;
+    mainScroller().scrollTop = CATEGORIES.some(c => c.id === next) ? categoryScrollTop : 0;
   }
   window.addEventListener('popstate', onPopState);
 
   // Esc cierra el visor de fotos (el sheet y el lightbox ya lo hacen solos)
   page.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeLightbox();
-    // La tarjeta ya no es un <button>, así que Enter y Espacio
-    // hay que gestionarlos aquí para abrirla con el teclado.
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ow-card[data-open]')) {
-      e.preventDefault();
-      openLetter(e.target.dataset.open);
-    }
   });
 
   render();
@@ -969,6 +974,7 @@ export function OpenWhenPage(router) {
   // y el visor de fotos se quedaba abierto en el DOM.
   page.cleanup = () => {
     pageActive = false;
+    if (openingTimer) window.clearTimeout(openingTimer);
     window.removeEventListener('popstate', onPopState);
     stopAllMedia();
     closeLightbox();

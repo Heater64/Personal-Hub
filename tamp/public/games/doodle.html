@@ -119,6 +119,23 @@
             touch-action: none;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--coral);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 380px);
             margin: 10px auto 0;
@@ -218,7 +235,7 @@
         <div class="game-header">
             <h1>Doodle Jump</h1>
             <div class="toolbar">
-                <button class="icon-btn" id="pauseBtn" title="Pausa" aria-label="Pausar">⏸️ Pausa</button>
+                <button class="icon-btn" id="pauseBtn" title="Pausa" aria-label="Pausar" disabled>⏸️ Pausa</button>
             </div>
             <span class="subtitle">Salta de plataforma en plataforma</span>
         </div>
@@ -229,11 +246,11 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="360" height="640" tabindex="0" aria-label="Doodle Jump. Flechas o toca los lados para mover"></canvas>
+            <canvas id="gameCanvas" width="360" height="640" tabindex="0" aria-label="Doodle Jump. Con el canvas enfocado, usa las flechas izquierda y derecha para mover; también puedes tocar los lados"></canvas>
         </div>
 
         <div class="controls-hint" aria-label="Controles">
-            <span>← → mover · En móvil: toca los lados · P pausa</span>
+            <span>Con el canvas enfocado: ← → mover · P pausa · Toca los lados para mover</span>
         </div>
 
         <div class="actions">
@@ -241,7 +258,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">Has caído</h2>
@@ -250,6 +267,17 @@
         </div>
     </div>
 
+    <div class="game-message show" id="gameStart" role="dialog" aria-modal="true" aria-labelledby="gameStartTitle" aria-describedby="gameStartDescription">
+        <div class="game-message-content">
+            <div class="icon" aria-hidden="true">🪂</div>
+            <h2 id="gameStartTitle">Doodle Jump</h2>
+            <p id="gameStartDescription">Salta de plataforma en plataforma. Con el canvas enfocado, usa las flechas para moverte y P para pausar.</p>
+            <button class="btn-primary" id="startBtn">▶ Jugar</button>
+        </div>
+    </div>
+
+    <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
     <script>
     (() => {
         'use strict';
@@ -257,8 +285,10 @@
         const ctx = canvas.getContext('2d');
         const W = 360, H = 640;
 
-        let doodle, platforms, score, highScore, running, paused, gameOver, lastTime, animId, camY, moving, brokenBroken;
+        let doodle, platforms, score, highScore, running = false, paused = false, gameOver = false, lastTime, animId, camY, moving, brokenBroken;
         const pauseBtn = document.getElementById('pauseBtn');
+        const gameSurface = document.querySelector('.game-container');
+        let lastAnnouncedScore = 0;
 
         highScore = parseInt(localStorage.getItem('doodleHighScore') || '0', 10);
         document.getElementById('highScoreDisplay').textContent = highScore;
@@ -270,18 +300,20 @@
             platforms.push({ x, y, w: 76, h: 14, type, vx: type === 'move' ? (Math.random() > 0.5 ? 1.6 : -1.6) : 0, broken: false });
         }
 
-        function resetGame() {
+        function resetGame({ start = true } = {}) {
             doodle = { x: W / 2 - 18, y: H - 120, w: 36, h: 40, vy: 0 };
             platforms = [];
             for (let i = 0; i < 12; i++) spawnPlatform(H - 60 - i * 58);
             score = 0;
             camY = 0;
-            running = true;
+            running = start;
             paused = false;
             gameOver = false;
             moving = { left: false, right: false };
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
+            pauseBtn.disabled = !start;
+            lastAnnouncedScore = 0;
             document.getElementById('gameMessage').classList.remove('show');
             updateUI();
         }
@@ -329,6 +361,10 @@
                 camY += diff * s;
                 doodle.y += diff * s;
                 score = Math.max(score, Math.floor(camY / 10));
+                if (score >= lastAnnouncedScore + 50) {
+                    lastAnnouncedScore = score;
+                    announceGameStatus(`Altura: ${score}.`);
+                }
                 if (score > highScore) {
                     highScore = score;
                     localStorage.setItem('doodleHighScore', highScore);
@@ -358,7 +394,14 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = 'Reintentar';
+            pauseBtn.disabled = true;
+            gameSurface.inert = true;
             document.getElementById('gameMessage').classList.add('show');
+            requestAnimationFrame(() => document.getElementById('msgBtn').focus({ preventScroll: true }));
+        }
+
+        function announceGameStatus(message) {
+            document.getElementById('gameAnnounce').textContent = message;
         }
 
         function updateUI() {
@@ -415,28 +458,60 @@
         }
 
         function togglePause() {
-            if (gameOver) return;
+            if (!running || gameOver) return;
             paused = !paused;
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             SFX.pause();
             draw();
         }
 
         pauseBtn.addEventListener('click', togglePause);
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
+        document.getElementById('startBtn').addEventListener('click', () => {
+            document.getElementById('gameStart').classList.remove('show');
+            gameSurface.inert = false;
+            running = true;
+            pauseBtn.disabled = false;
+            canvas.focus({ preventScroll: true });
+            announceGameStatus('Partida iniciada.');
+        });
+        document.getElementById('msgBtn').addEventListener('click', () => {
+            document.getElementById('gameMessage').classList.remove('show');
+            gameSurface.inert = false;
+            resetGame();
+            canvas.focus({ preventScroll: true });
+            announceGameStatus('Partida reiniciada.');
+        });
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            document.getElementById('gameStart').classList.remove('show');
+            gameSurface.inert = false;
+            resetGame();
+            canvas.focus({ preventScroll: true });
+            announceGameStatus('Partida reiniciada.');
+            SFX.click();
+        });
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { togglePause(); return; }
-            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moving.left = true;
-            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moving.right = true;
+            if (document.activeElement !== canvas) return;
+            if ((e.key === 'p' || e.key === 'P') && !e.repeat) { togglePause(); return; }
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                if (e.key === 'ArrowLeft') e.preventDefault();
+                moving.left = true;
+            }
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                if (e.key === 'ArrowRight') e.preventDefault();
+                moving.right = true;
+            }
         });
         document.addEventListener('keyup', (e) => {
+            if (document.activeElement !== canvas) return;
             if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moving.left = false;
             if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moving.right = false;
         });
+
+        canvas.addEventListener('blur', () => { moving = { left: false, right: false }; });
 
         // táctil: mitades
         canvas.addEventListener('touchstart', (e) => {
@@ -455,7 +530,9 @@
 
         document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused && !gameOver) togglePause(); });
 
-        resetGame();
+        resetGame({ start: false });
+        gameSurface.inert = true;
+        document.getElementById('startBtn').focus({ preventScroll: true });
         lastTime = 0;
         animId = requestAnimationFrame(loop);
 

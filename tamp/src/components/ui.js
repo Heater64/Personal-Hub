@@ -172,22 +172,24 @@ function overlayRoot() {
 
 let lastFocused = null;
 let sheetEsc = null;
+let sheetHeadingSeq = 0;
 // Limpiezas de las hojas abiertas (parar el audio, quitar listeners
 // propios...). Se ejecutan al cerrar, ANTES de vaciar el DOM: un
 // elemento sacado del DOM no se pausa solo.
 const sheetClosers = [];
+const sheetCloseGuards = [];
 
 /**
  * Abre un bottom sheet. `build` recibe el elemento del sheet y devuelve
  * (o añade) el contenido. `onClose` (opcional) se ejecuta al cerrar
  * la hoja, con su DOM aún montado.
  */
-export function openSheet(title, build, onClose) {
+export function openSheet(title, build, onClose, onBeforeClose) {
   const overlay = h('div', {
     class: 'overlay',
     onclick: event => { if (event.target === overlay) closeSheets(); }
   });
-  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title || '' },
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
     h('div', { class: 'grabber' })
   );
   if (title) {
@@ -198,8 +200,20 @@ export function openSheet(title, build, onClose) {
   }
   const body = build ? build(sheet) : null;
   if (body) sheet.append(body);
+  if (title) {
+    sheet.setAttribute('aria-label', title);
+  } else {
+    const heading = sheet.querySelector('h1, h2, h3, h4');
+    if (heading) {
+      if (!heading.id) heading.id = `ui-sheet-title-${++sheetHeadingSeq}`;
+      sheet.setAttribute('aria-labelledby', heading.id);
+    } else {
+      sheet.setAttribute('aria-label', 'Panel de opciones');
+    }
+  }
   overlay.append(sheet);
   if (onClose) sheetClosers.push(onClose);
+  if (onBeforeClose) sheetCloseGuards.push(onBeforeClose);
   lastFocused = document.activeElement;
   // Un sheet es una capa más de la página: Atrás lo cierra en vez de
   // navegar fuera. Una sola entrada por sesión de overlay.
@@ -250,6 +264,15 @@ function focusablesIn(sheet) {
 }
 
 export function closeSheets() {
+  const guard = sheetCloseGuards.at(-1);
+  if (guard && guard() === false) {
+    // Al volver atrás la entrada del overlay ya salió del historial. Si se
+    // cancela el descarte, la reponemos para que el siguiente Atrás vuelva a
+    // cerrar este mismo panel en vez de abandonar la pantalla.
+    if (!history.state?.__phOverlayId) pushOverlayHistory(closeSheets);
+    return;
+  }
+  sheetCloseGuards.splice(0);
   // Primero las limpiezas: necesitan el DOM de la hoja todavía
   // montado (parar el audio, soltar listeners). Una que falle no
   // bloquea el cierre de las demás.

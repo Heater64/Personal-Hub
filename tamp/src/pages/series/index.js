@@ -28,6 +28,7 @@ import {
 } from './editor.js';
 import {
   openExternalDetail,
+  importExternal,
   openPendingList,
   openPendingItem,
   openItemMenu
@@ -44,6 +45,7 @@ let page = null;
 let panel = null;
 let tabsHost = null;
 let ctx = null;
+let libraryScrollTop = 0;
 const VALID_TABS = new Set(TABS.map(tab => tab.id));
 
 function paintTabs() {
@@ -60,17 +62,27 @@ function renderPanel() {
   if (!panel) return;
   state.detailId = null;
   page.classList.remove('is-detail');
+  page.classList.toggle('is-home', state.tab === 'inicio');
+  page.classList.toggle('is-library', state.tab === 'biblioteca');
+  page.classList.toggle('is-discover', state.tab === 'descubrir');
+  page.classList.toggle('is-top5', state.tab === 'top5');
   switch (state.tab) {
-    case 'biblioteca': renderLibrary(panel, ctx); break;
+    case 'biblioteca':
+      renderLibrary(panel, ctx);
+      break;
     case 'descubrir': renderDiscover(panel, ctx); break;
     case 'top5': renderTop5(panel, ctx); break;
-    default: renderHome(panel, ctx); break;
+    default:
+      renderHome(panel, ctx);
+      break;
   }
+  panel.querySelector('[data-series-nav]')?.append(tabsHost);
 }
 
 function openDetail(itemId) {
   const item = catalogById(itemId);
   if (!item) { showToast('Ese título ya no está en la biblioteca', 'info'); return; }
+  if (state.tab === 'biblioteca') libraryScrollTop = document.querySelector('.main')?.scrollTop || 0;
   state.detailId = item.id;
   page.classList.add('is-detail');
   renderDetail(panel, ctx, item);
@@ -81,6 +93,12 @@ function closeDetail() {
   state.detailId = null;
   page.classList.remove('is-detail');
   renderPanel();
+  if (state.tab === 'biblioteca') {
+    requestAnimationFrame(() => {
+      const scroller = document.querySelector('.main');
+      if (scroller) scroller.scrollTop = libraryScrollTop;
+    });
+  }
 }
 
 function goTab(tab) {
@@ -152,6 +170,7 @@ export function SeriesPage(router) {
     openLinkTool: itemId => openLinkTool(ctx, itemId),
     openManageTool: () => openManageTool(ctx),
     openExternal: title => openExternalDetail(ctx, title),
+    quickAdd: title => importExternal(ctx, title, { openAfterSave: false }),
     openPending: key => openPendingItem(ctx, key),
     openPendingList: () => openPendingList(ctx),
     openMenu: itemId => openItemMenu(ctx, itemId)

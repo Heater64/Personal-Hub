@@ -319,6 +319,10 @@ export function createMemes(ctx) {
     if (searchInput) {
       searchInput.addEventListener('input', () => applyGallerySearch(searchInput.value));
     }
+    container.querySelector('#galleryAlbumSort')?.addEventListener('change', event => {
+      state.galleryAlbumSort = event.currentTarget.value;
+      rerenderGallery();
+    });
     requestAnimationFrame(() => {
       container.querySelectorAll('.meme-album-card.animate-in').forEach(el => el.classList.add('visible'));
     });
@@ -525,13 +529,7 @@ export function createMemes(ctx) {
     const s = albumSummary(allItems);
     const desc = (memeMeta()['desc:' + albumId]) || '';
     return `<div class="meme-album-view" id="memeAlbumRoot">
-      <div class="memes-breadcrumb">
-        <button class="memes-breadcrumb-item" data-nav="landing">El Rincón</button>
-        <span class="memes-breadcrumb-sep">/</span>
-        <button class="memes-breadcrumb-item" id="memeAlbumBackBtn">Memes</button>
-        <span class="memes-breadcrumb-sep">/</span>
-        <span class="memes-breadcrumb-current">${escapeHtml(album.name)}</span>
-      </div>
+      <button class="memories-context-back" id="memeAlbumBackBtn">${ICON_SVGS['chevron-left']} Álbumes</button>
       <header class="meme-album-head">
         <div>
           <h2 class="meme-album-title">${escapeHtml(album.name)}</h2>

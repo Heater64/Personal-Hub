@@ -26,10 +26,10 @@ export function Sidebar(router) {
   }
 
   // Los grupos contextuales tienen entradas que comparten ruta base y se
-  // distinguen por el query (música: ?v=biblioteca|favoritas|...; curiosidades:
-  // ?cat=spb|sp|gatos). Comparar solo la base las daba por activas A TODAS.
+  // distinguen por el query (música: ?v=biblioteca|favoritas|...). Comparar
+  // solo la base las daba por activas A TODAS.
   // Ahora se compara la ruta entera; si no hay coincidencia exacta (p. ej.
-  // /curiosidades sin ?cat=), se resalta solo la primera en vez de todas.
+  // sin query), se resalta solo la primera en vez de todas.
   function group(title, items) {
     const exactos = items.filter(item => currentPath === item.href);
     const base = currentPath.split('?')[0];

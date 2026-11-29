@@ -117,6 +117,22 @@ export async function loadSharing() {
   return data || null;
 }
 
+async function notifyCycleIfAllowed(kind) {
+  const user_id = currentUserId();
+  if (!user_id) return false;
+  try {
+    const { data, error } = await supabase
+      .from(TABLES.sharing)
+      .select('sharing_enabled, cycle_notifications_enabled')
+      .eq('owner_id', user_id)
+      .maybeSingle();
+    if (error || data?.sharing_enabled !== true || data?.cycle_notifications_enabled !== true) return false;
+    return await notifyAdminOfCycle(kind);
+  } catch {
+    return false;
+  }
+}
+
 /** Resumen autorizado que ve la pareja. `{ shared:false }` si no hay permiso. */
 export async function getPartnerSnapshot() {
   if (!currentUserId()) return { shared: false };
@@ -186,7 +202,7 @@ export async function savePeriod(period = {}) {
   // Aviso al chico: una menstruación nueva (o su fecha de fin, que es lo que
   // cierra el ciclo) es lo más útil que puede saber. Editar notas no avisa.
   const endsToday = !period.id && end_date;
-  if (!period.id || endsToday) notifyAdminOfCycle('cycle_period');
+  if (!period.id || endsToday) void notifyCycleIfAllowed('cycle_period');
 
   return data;
 }
@@ -240,7 +256,7 @@ export async function saveLog(log = {}) {
     before.spotting !== payload.spotting ||
     (before.symptoms || []).toSorted().join(',') !== symptoms ||
     (before.notes || '') !== payload.notes;
-  if (changed) notifyAdminOfCycle('cycle_log');
+  if (changed) void notifyCycleIfAllowed('cycle_log');
 
   return data;
 }
@@ -389,7 +405,7 @@ export async function resolvePartnerId() {
   }
 }
 
-export async function saveSharing({ enabled = false, fields = [], supportMessage = '' } = {}) {
+export async function saveSharing({ enabled = false, fields = [], supportMessage = '', cycleNotificationsEnabled = false } = {}) {
   const owner_id = requireUser();
   const partner_id = await resolvePartnerId();
   if (!partner_id) throw new CycleError('No se encontró la otra cuenta de la casa.');
@@ -399,6 +415,7 @@ export async function saveSharing({ enabled = false, fields = [], supportMessage
     partner_id,
     sharing_enabled: enabled === true,
     shared_fields: [...new Set(fields)],
+    cycle_notifications_enabled: enabled === true && cycleNotificationsEnabled === true,
     support_message: String(supportMessage || '').slice(0, 500),
     updated_at: new Date().toISOString()
   };
@@ -408,7 +425,7 @@ export async function saveSharing({ enabled = false, fields = [], supportMessage
   // activo). Guardar el mensaje de apoyo no necesita sonar en su móvil.
   const { data: before } = await supabase
     .from(TABLES.sharing)
-    .select('sharing_enabled, shared_fields')
+    .select('sharing_enabled, shared_fields, cycle_notifications_enabled')
     .eq('owner_id', owner_id)
     .maybeSingle();
 
@@ -418,8 +435,9 @@ export async function saveSharing({ enabled = false, fields = [], supportMessage
   const wasEnabled = before?.sharing_enabled === true;
   const sameFields =
     (before?.shared_fields || []).toSorted().join(',') === payload.shared_fields.toSorted().join(',');
-  if (payload.sharing_enabled && (!wasEnabled || !sameFields)) {
-    notifyAdminOfCycle('cycle_share');
+  const notificationsChanged = before?.cycle_notifications_enabled !== payload.cycle_notifications_enabled;
+  if (payload.sharing_enabled && (!wasEnabled || !sameFields || notificationsChanged)) {
+    void notifyCycleIfAllowed('cycle_share');
   }
 
   return payload;

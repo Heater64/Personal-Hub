@@ -33,7 +33,6 @@ export const MUNDOS = Object.freeze([
 export const MUNDO_DE = Object.freeze({
   // Rincón
   'galeria-memes': 'recuerdos',
-  curiosidades: 'recuerdos',
   juegos: 'entretenimiento',
   series: 'entretenimiento',
   canciones: 'entretenimiento',

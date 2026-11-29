@@ -1802,7 +1802,7 @@ export function SorpresasPage(router) {
         <button type="button" class="srp-occasion" data-person-open="${esc(event.personId || '')}">
           <span class="srp-occasion__date">
             <b>${esc(event.date.slice(8, 10))}</b>
-            <span>${esc(monthShort(event.date))}</span>
+            <span>${esc(monthShort(event.date.slice(0, 7)))}</span>
           </span>
           <span class="srp-occasion__art">${giftArt(event.art, { size: 34 })}</span>
           <span class="srp-occasion__copy">
@@ -1857,7 +1857,7 @@ export function SorpresasPage(router) {
         ${future
           .map(
             event => `<button type="button" class="srp-occasion" data-person-open="${esc(event.personId || '')}">
-              <span class="srp-occasion__date"><b>${esc(event.date.slice(8, 10))}</b><span>${esc(monthShort(event.date))}</span></span>
+              <span class="srp-occasion__date"><b>${esc(event.date.slice(8, 10))}</b><span>${esc(monthShort(event.date.slice(0, 7)))}</span></span>
               <span class="srp-occasion__copy">
                 <span class="srp-occasion__title">${esc(event.title)}</span>
                 <span class="srp-occasion__meta">${esc(occasionMeta(event))}</span>

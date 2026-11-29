@@ -125,6 +125,23 @@
             touch-action: none;
         }
 
+        #gameCanvas:focus-visible {
+            outline: 3px solid var(--accent-gold, #ffd166);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 560px);
             margin: 10px auto 0;
@@ -245,11 +262,13 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="560" height="360" tabindex="0" aria-label="Pong. W/S mueven la pala izquierda, flechas la derecha"></canvas>
+            <canvas id="gameCanvas" width="560" height="360" tabindex="0" aria-label="Pong. W y S mueven la pala izquierda; flechas arriba y abajo mueven la derecha. Espacio pausa o reanuda"></canvas>
         </div>
 
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>J1: W/S · J2: ↑/↓ · Espacio pausa · En móvil: arrastra las palas</span>
+            <span>Con el canvas enfocado: J1 W/S · J2 ↑/↓ · Espacio pausa o reanuda · Arrastra para mover las palas</span>
         </div>
 
         <div class="actions">
@@ -257,7 +276,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🎉</div>
             <h2 id="msgTitle">¡Gana el Jugador 1!</h2>
@@ -276,6 +295,13 @@
 
         let p1, p2, ball, p1Score, p2Score, rally, mode, running, paused, gameOver, lastTime, animId, serveDelay;
         const pauseBtn = document.getElementById('pauseBtn');
+
+        function updateGameAnnouncement(eventLabel = '') {
+            const prefix = eventLabel ? `${eventLabel}. ` : '';
+            const secondPlayer = mode === '2p' ? 'Jugador 2' : 'CPU';
+            const state = gameOver ? 'Partida terminada' : paused ? 'Partida pausada' : 'Partida activa';
+            document.getElementById('gameAnnounce').textContent = `${prefix}Marcador: Jugador 1 ${p1Score}, ${secondPlayer} ${p2Score}. Racha: ${rally}. ${state}.`;
+        }
 
         mode = ['1p', '2p'].includes(localStorage.getItem('pongMode')) ? localStorage.getItem('pongMode') : '1p';
 
@@ -304,13 +330,14 @@
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
             document.getElementById('gameMessage').classList.remove('show');
-            updateUI();
             serve();
+            updateUI();
         }
 
         function updateUI() {
             document.getElementById('p1Display').textContent = p1Score;
             document.getElementById('p2Display').textContent = p2Score;
+            updateGameAnnouncement();
         }
 
         function update(dt) {
@@ -377,12 +404,15 @@
 
         function scorePoint(who) {
             updateUI();
+            const scorer = who === 1 ? 'Jugador 1' : (mode === '2p' ? 'Jugador 2' : 'CPU');
+            updateGameAnnouncement(`Punto para ${scorer}`);
             SFX.lose();
             buzz(20);
             if ((who === 1 ? p1Score : p2Score) >= WIN) {
                 gameOver = true;
                 SFX.win();
                 const winner = who === 1 ? 'Jugador 1' : (mode === '2p' ? 'Jugador 2' : 'la CPU');
+                updateGameAnnouncement(`Partida terminada. Gana ${winner}`);
                 showMessage('🎉', `¡Gana ${winner}!`, `Jugador 1: ${p1Score} · Jugador 2: ${p2Score}`);
             } else {
                 serve();
@@ -446,6 +476,7 @@
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            updateGameAnnouncement(paused ? 'Partida pausada' : 'Partida reanudada');
             SFX.pause();
             draw();
         }
@@ -456,10 +487,14 @@
 
         const keys = {};
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
             if (e.key === ' ') { e.preventDefault(); togglePause(); return; }
             keys[e.key] = true;
         });
         document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+        canvas.addEventListener('blur', () => {
+            for (const key of Object.keys(keys)) keys[key] = false;
+        });
 
         // movimiento por teclado en update
         const baseUpdate = update;

@@ -14,7 +14,11 @@ import { requestEnable, disable, isPushSupported, getPushDeliveryStatus, getNoti
 import { getNativePushStatus, registerNativePush } from '../services/native.service.js';
 import { escapeHtml } from '../utils/escape.js';
 import { icon } from '../components/ui.js';
-import { specialDates, loadSpecialDates, refreshSpecialDates } from '../utils/specialDates.js';
+import { openWidgetsSheet } from '../components/WidgetsSheet.js';
+import { specialDates, loadSpecialDates, refreshSpecialDates, daysSinceAnniversary, nextSpecialDate } from '../utils/specialDates.js';
+import { togetherBreakdown, readSavedWidget } from '../services/widgets.service.js';
+import { getContinueWatching } from '../services/seriesData.js';
+import { moodStore } from '../stores/mood.store.js';
 import { isValidISO } from '../utils/cycleMath.js';
 
 // ==========================================
@@ -90,8 +94,7 @@ const WHATS_NEW = [
   {
     version: '1.0.8',
     items: [
-      '💡 Curiosidades con pestaña detallada para cada dato',
-      '🔍 Buscador en curiosidades y memes'
+      '🔍 Buscador de memes'
     ]
   },
   {
@@ -148,7 +151,7 @@ const WHATS_NEW = [
     items: [
       '🚀 Lanzamiento de Tamp',
       '🏠 Inicio con el contador de nuestros días juntos',
-      '🖼️ El Rincón: galería, memes y curiosidades',
+      '🖼️ El Rincón: galería y memes',
       '📺 Sección Series y películas para seguir juntos'
     ]
   }
@@ -278,7 +281,7 @@ export function ProfilePage(router) {
             <span class="prof-row-sub">Aumenta el tamaño del texto</span>
           </div>
           <label class="prof-toggle">
-            <input type="checkbox" id="toggleLargeText">
+            <input type="checkbox" id="toggleLargeText" aria-label="Texto grande">
             <span class="prof-toggle-slider"></span>
           </label>
         </div>
@@ -297,10 +300,25 @@ export function ProfilePage(router) {
             <span class="prof-row-sub">Permiso y push de este dispositivo</span>
           </div>
           <label class="prof-toggle">
-            <input type="checkbox" id="toggleNotifications">
+            <input type="checkbox" id="toggleNotifications" aria-label="Activar notificaciones">
             <span class="prof-toggle-slider"></span>
           </label>
         </div>
+      </div>
+    </div>
+
+    <!-- ===== WIDGETS ===== -->
+    <div class="prof-group">
+      <div class="prof-group-label">${icon('phone', 13)}<span>Pantalla de inicio</span></div>
+      <div class="prof-card">
+        <button class="prof-app-btn" id="profileWidgetsBtn" type="button">
+          ${icon('grid', 17)}
+          <span class="prof-app-btn-text">
+            <strong>Widgets</strong>
+            <small>Configura los widgets de la app</small>
+          </span>
+          ${UI.arrowRight}
+        </button>
       </div>
     </div>
 
@@ -427,6 +445,25 @@ export function ProfilePage(router) {
       btn.classList.add('active');
       btn.setAttribute('aria-checked', 'true');
       theme.setModo(btn.dataset.modo);
+    });
+  });
+
+  page.querySelector('#profileWidgetsBtn')?.addEventListener('click', () => {
+    const savedDays = readSavedWidget('days');
+    const savedDistance = readSavedWidget('distance');
+    const days = daysSinceAnniversary();
+    openWidgetsSheet({
+      me: userStore.getUser(),
+      partner: savedDistance?.partner || savedDays?.partner || null,
+      days,
+      breakdown: togetherBreakdown(days),
+      km: savedDistance?.text || null,
+      kmAt: savedDistance?.at ? Date.parse(savedDistance.at) : null,
+      next: nextSpecialDate(),
+      mood: moodStore.getTodayMood(),
+      cycle: null,
+      watch: getContinueWatching()[0],
+      gifts: readSavedWidget('gifts'),
     });
   });
 

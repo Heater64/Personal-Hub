@@ -412,11 +412,11 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Campo espacial. Usa las flechas, WASD o desliza para mover la nave"></canvas>
+            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Campo espacial. Enfocado: flechas o WASD para mover, Espacio o P para pausar. También puedes deslizar."></canvas>
         </div>
 
         <div class="controls-hint" aria-label="Controles">
-            <span class="desktop-hint">Flechas / WASD · Desliza para mover</span>
+            <span class="desktop-hint">Con el campo enfocado: Flechas/WASD mover · Espacio o P pausar · Desliza para mover</span>
             <span class="mobile-hint">Desliza para mover · Espacio para pausar</span>
         </div>
 
@@ -1071,6 +1071,7 @@
                 updateStartBtn();
                 if (invincibleTimer === 0) invincibleTimer = 30; // Escudo inicial
                 draw();
+                canvas.focus({ preventScroll: true });
             }
 
             // --- RESET ---
@@ -1097,6 +1098,7 @@
                 pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
                 pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
                 draw();
+                if (!paused) canvas.focus({ preventScroll: true });
             }
 
             // --- Loop de animación ---
@@ -1110,11 +1112,13 @@
             pauseBtn.addEventListener('click', togglePause);
 
             document.addEventListener('keydown', (e) => {
+                if (document.activeElement !== canvas) return;
                 const key = e.key;
-                keys[key] = true;
                 if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(key)) {
                     e.preventDefault();
                 }
+                if (e.repeat) return;
+                keys[key] = true;
                 if (key === ' ' && isPlaying) {
                     togglePause();
                 }
@@ -1131,6 +1135,12 @@
             let touchX = 0,
                 touchY = 0;
             let isTouching = false;
+            canvas.addEventListener('blur', () => {
+                for (const key of Object.keys(keys)) {
+                    keys[key] = false;
+                }
+                isTouching = false;
+            });
 
             canvas.addEventListener('touchstart', (e) => {
                 e.preventDefault();

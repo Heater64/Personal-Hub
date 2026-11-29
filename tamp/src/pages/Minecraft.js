@@ -13,13 +13,12 @@
 
 import '../styles/minecraft.css';
 import { showToast } from '../components/Toast.js';
-import { renderPageHeader } from '../components/PageHeader.js';
 import { escapeHtml } from '../utils/escape.js';
 // El estado "cargada/error" de las fotos se aplica con listeners
 // delegados: la CSP del despliegue bloquea los handlers inline.
 import '../utils/imageReveal.js';
 import { userStore } from '../stores/user.store.js';
-import { createLightbox, openLightbox } from '../components/MediaLightbox.js';
+import { createLightbox, openLightbox, closeLightbox, updateCurrentLightboxItem } from '../components/MediaLightbox.js';
 import { db } from '../services/db.service.js';
 import {
   listWorlds, getWorld, saveWorld, deleteWorld,
@@ -29,6 +28,7 @@ import {
 import { getVideoPoster, mediaThumb, mediaSrcset } from '../services/rincon-data.js';
 import { onContentChange } from '../services/realtime.service.js';
 import { saveTabScroll, restoreTabScroll } from '../utils/scrollMemory.js';
+import { memoriesShell, bindMemoriesShell } from './rincon/memoriesLayout.js';
 
 const UI = {
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
@@ -50,25 +50,6 @@ let currentWorldId = null;
 /** Barra superior de secciones (Galería | Memes | Audios | Minecraft).
  *  Es el mismo segmentado que el de Rincón: se reutilizan las clases
  *  .chips/.chip de ui.css para que se vea igual en las dos rutas. */
-function subnavHTML() {
-  return `
-    <nav class="chips mc-subnav" aria-label="Secciones">
-      <button type="button" class="chip" data-subnav="galeria">
-        <span class="mc-subnav__ic">${UI.image}</span> Galería
-      </button>
-      <button type="button" class="chip" data-subnav="memes">
-        <span class="mc-subnav__ic">${UI.smile}</span> Memes
-      </button>
-      <button type="button" class="chip" data-subnav="audios">
-        <span class="mc-subnav__ic">${UI.mic}</span> Audios
-      </button>
-      <button type="button" class="chip chip--active" data-subnav="minecraft" aria-current="page">
-        <span class="mc-subnav__ic">⛏️</span> Minecraft
-      </button>
-    </nav>
-  `;
-}
-
 /** Miniatura de un item (vídeo → póster Cloudinary, al ancho real de la celda) */
 function thumbOf(item, width = 640) {
   if (item.type === 'video') return getVideoPoster(item.src, width) || '';
@@ -82,24 +63,12 @@ function thumbOf(item, width = 640) {
 function renderWorldsList() {
   const worlds = listWorlds();
   const isAdmin = userStore.isAdmin;
-  // El h1 de la página lo genera renderPageHeader en runtime; aquí solo va el h2.
-
   return `
     <div class="mc-page">
-      <button class="rincon-back-btn" data-mc-back>
-        ${UI.back} Rincón
-      </button>
-
-      ${renderPageHeader({ title: 'Minecraft', icon: 'minecraft', mobileHidden: true })}
-
-      <span class="mc-kicker mc-kicker--page">Minecraft · Nuestros mundos</span>
-
-      ${subnavHTML()}
-
       <header class="mc-head">
         <div class="mc-head-titles">
-          <h2 class="mc-title">⛏️ Nuestros mundos</h2>
-          <p class="mc-sub">Cada mundo guarda sus fotos, vídeos y recuerdos por separado, con su semilla y descripción.</p>
+          <h2 class="mc-title">Nuestros mundos</h2>
+          <p class="mc-sub">${worlds.length} ${worlds.length === 1 ? 'mundo lleno' : 'mundos llenos'} de aventuras.</p>
         </div>
         ${isAdmin ? `<button class="mc-add-world" id="mcAddWorldBtn">${UI.plus} Nuevo mundo</button>` : ''}
       </header>
@@ -164,46 +133,25 @@ function renderWorldDetail() {
 
   return `
     <div class="mc-page">
-      <button class="rincon-back-btn" data-mc-back>
-        ${UI.back} Rincón
-      </button>
-
-      ${renderPageHeader({ title: 'Minecraft', icon: 'minecraft', mobileHidden: true })}
-
-      <button class="rincon-back-btn" data-mc-back-world>
-        ${UI.back} Mundos
-      </button>
-
-      <header class="mc-world-hero"${thumb ? ` style="--mc-cover:url('${escapeHtml(thumb)}')"` : ''}>
-        <div class="mc-world-hero-shade"></div>
-        <div class="mc-world-hero-body">
-          <span class="mc-kicker">Mundo · Minecraft</span>
+      <button class="memories-context-back" data-mc-back-world>${UI.back}<span>Nuestros mundos</span></button>
+      <header class="mc-world-detail-head">
+        <div class="mc-world-detail-cover${thumb ? '' : ' is-empty'}">
+          ${thumb ? `<img src="${escapeHtml(thumb)}" alt="Portada de ${escapeHtml(world.name)}" loading="eager" decoding="async">` : '<span aria-hidden="true">⛏️</span>'}
+        </div>
+        <div class="mc-world-detail-copy">
+          <span class="mc-kicker">Mundo</span>
           <h2 class="mc-world-hero-title">${escapeHtml(world.name)}</h2>
           ${world.description ? `<p class="mc-world-hero-desc">${escapeHtml(world.description)}</p>` : ''}
-          <div class="mc-world-hero-meta">
-            <span>${stats.total} ${stats.total === 1 ? 'recuerdo' : 'recuerdos'}</span>
-            ${stats.fotos ? `<span>· ${stats.fotos} 📷</span>` : ''}
-            ${stats.videos ? `<span>· ${stats.videos} 🎬</span>` : ''}
-          </div>
-          ${isAdmin ? `
-          <div class="mc-world-hero-actions">
-            <button class="mc-btn mc-btn--primary" id="mcUploadBtn">${UI.plus} Añadir fotos/vídeos</button>
-            <button class="mc-btn" id="mcLinkBtn">${UI.link} Por enlace</button>
-            <button class="mc-btn" id="mcCoverBtn">📌 Portada</button>
-            <button class="mc-btn" id="mcEditWorldBtn">${UI.edit} Editar mundo</button>
-            <button class="mc-btn mc-btn--danger" id="mcDeleteWorldBtn">${UI.trash} Eliminar</button>
-          </div>
-          <input type="file" id="mcFileInput" accept="image/*,video/*" multiple hidden>` : ''}
+          <div class="mc-world-hero-meta"><span>${stats.total} ${stats.total === 1 ? 'recuerdo' : 'recuerdos'}</span>${stats.fotos ? `<span>${stats.fotos} fotos</span>` : ''}${stats.videos ? `<span>${stats.videos} vídeos</span>` : ''}${world.createdAt ? `<span>${formatDate(world.createdAt)}</span>` : ''}</div>
+          ${isAdmin ? `<div class="mc-world-detail-actions"><button class="mc-btn mc-btn--primary" id="mcUploadBtn">${UI.plus} Añadir recuerdos</button><button type="button" class="mc-world-menu mc-world-menu--detail" id="mcWorldActionsBtn" aria-label="Más opciones del mundo">⋮</button><input type="file" id="mcFileInput" accept="image/*,video/*" multiple hidden></div>` : ''}
         </div>
       </header>
-
-      ${subnavHTML()}
 
       ${items.length ? `
         <div class="mc-collection-head">
           <div>
             <span class="mc-kicker">Recuerdos</span>
-            <h3 class="mc-collection-title">Fotos y vídeos de este mundo</h3>
+            <h3 class="mc-collection-title">Recuerdos del mundo</h3>
           </div>
         </div>
         <div class="mc-items-grid">
@@ -219,12 +167,6 @@ function renderWorldDetail() {
                   : `<span class="mc-item-no-thumb">${isVid ? UI.play : '🖼️'}</span>`}
                 ${isVid ? `<span class="mc-item-play" aria-hidden="true">${UI.play}</span>` : ''}
               </div>
-              <div class="mc-item-body">
-                ${isAdmin
-                  ? `<input type="text" class="mc-item-caption" value="${escapeHtml(it.caption || '')}" placeholder="Descripción de esta foto/vídeo…" maxlength="200" aria-label="Descripción del recuerdo">`
-                  : (it.caption ? `<p class="mc-item-caption-static">${escapeHtml(it.caption)}</p>` : '')}
-                ${isAdmin ? `<button class="mc-item-del" data-del="${escapeHtml(it.id)}" aria-label="Eliminar recuerdo" title="Eliminar">${UI.trash}</button>` : ''}
-              </div>
             </div>`;
           }).join('')}
         </div>
@@ -233,11 +175,7 @@ function renderWorldDetail() {
           <div class="mc-empty-icon">🏗️</div>
           <h3>Este mundo aún no tiene recuerdos</h3>
           <p>${isAdmin ? 'Sube las primeras fotos o vídeos de este mundo.' : 'El admin aún no ha añadido nada aquí.'}</p>
-          ${isAdmin ? `
-          <div class="mc-empty-actions">
-            <button class="mc-btn mc-btn--primary" id="mcUploadEmptyBtn">${UI.plus} Añadir fotos/vídeos</button>
-            <button class="mc-btn" id="mcLinkEmptyBtn">${UI.link} Por enlace</button>
-          </div>` : ''}
+          ${isAdmin ? '<p>Usa «Añadir recuerdos» para guardar la primera captura.</p>' : ''}
         </div>
       `}
     </div>
@@ -325,7 +263,7 @@ function confirmDeleteWorld(world) {
 }
 
 /** Menú ⋮ de la tarjeta de mundo (admin): editar / eliminar */
-function openWorldCardMenu(worldId) {
+function openWorldCardMenu(worldId, includeAddByLink = false) {
   const world = getWorld(worldId);
   if (!world) return;
   const overlay = document.createElement('div');
@@ -334,6 +272,7 @@ function openWorldCardMenu(worldId) {
     <div class="photo-menu-sheet">
       <button class="photo-menu-close" aria-label="Cerrar">✕</button>
       <div class="photo-menu">
+        ${includeAddByLink ? '<button class="photo-menu-item" data-mc-action="add-link">↗ Añadir por enlace</button>' : ''}
         <button class="photo-menu-item" data-mc-action="cover">📌 Elegir portada</button>
         <button class="photo-menu-item" data-mc-action="edit">✏️ Editar mundo</button>
         <button class="photo-menu-item is-danger" data-mc-action="delete">🗑️ Eliminar mundo</button>
@@ -344,6 +283,7 @@ function openWorldCardMenu(worldId) {
   const close = () => overlay.remove();
   overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('.photo-menu-close')) close(); });
   overlay.querySelector('[data-mc-action="cover"]')?.addEventListener('click', () => { close(); openWorldCoverPicker(world); });
+  overlay.querySelector('[data-mc-action="add-link"]')?.addEventListener('click', () => { close(); openLinkModal(); });
   overlay.querySelector('[data-mc-action="edit"]')?.addEventListener('click', () => { close(); openWorldEditor(world); });
   overlay.querySelector('[data-mc-action="delete"]')?.addEventListener('click', () => { close(); confirmDeleteWorld(world); });
 }
@@ -466,10 +406,60 @@ function openLinkModal() {
   setTimeout(() => modal.querySelector('#mcLinkInput').focus(), 50);
 }
 
+function editWorldMemoryCaption(item) {
+  if (!userStore.isAdmin) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'photo-menu-overlay mc-editor-overlay';
+  overlay.innerHTML = `<section class="photo-menu-sheet mc-editor" role="dialog" aria-modal="true" aria-labelledby="mcMemoryCaptionTitle">
+    <div class="mc-editor-head"><h3 id="mcMemoryCaptionTitle">Descripción del recuerdo</h3><button type="button" class="photo-menu-close" aria-label="Cerrar">×</button></div>
+    <label class="mc-field"><span>Descripción</span><textarea id="mcMemoryCaption" rows="4" maxlength="200" aria-label="Descripción del recuerdo">${escapeHtml(item.caption || '')}</textarea></label>
+    <div class="mc-editor-actions"><button type="button" class="mc-btn" data-cancel>Cancelar</button><button type="button" class="mc-btn mc-btn--primary" data-save>Guardar</button></div>
+  </section>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('.photo-menu-close').addEventListener('click', close);
+  overlay.querySelector('[data-cancel]').addEventListener('click', close);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('[data-save]').addEventListener('click', () => {
+    const caption = overlay.querySelector('#mcMemoryCaption').value.trim();
+    updateItem(item.id, { caption });
+    updateCurrentLightboxItem({ caption });
+    close();
+    render();
+    bind();
+  });
+  overlay.querySelector('#mcMemoryCaption').focus();
+}
+
+function confirmDeleteWorldMemory(item) {
+  if (!userStore.isAdmin) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'photo-menu-overlay mc-editor-overlay';
+  overlay.innerHTML = `<section class="photo-menu-sheet mc-editor" role="dialog" aria-modal="true" aria-labelledby="mcMemoryDeleteTitle">
+    <div class="mc-editor-head"><h3 id="mcMemoryDeleteTitle">¿Eliminar este recuerdo?</h3><button type="button" class="photo-menu-close" aria-label="Cerrar">×</button></div>
+    <p class="mc-confirm-text">El recuerdo se quitará de este mundo.</p>
+    <div class="mc-editor-actions"><button type="button" class="mc-btn" data-cancel>Cancelar</button><button type="button" class="mc-btn mc-btn--danger" data-delete>Eliminar</button></div>
+  </section>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('.photo-menu-close').addEventListener('click', close);
+  overlay.querySelector('[data-cancel]').addEventListener('click', close);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  overlay.querySelector('[data-delete]').addEventListener('click', () => {
+    removeItem(item.id);
+    close();
+    closeLightbox();
+    render();
+    bind();
+    showToast('Recuerdo eliminado ✓', 'success');
+  });
+}
+
 // ==========================================
 // BIND EVENTS
 // ==========================================
 function bind() {
+  bindMemoriesShell(page, currentRouter);
   // Animación de entrada escalonada: .animate-in empieza en opacity 0
   // y necesita la clase .visible (mismo patrón que Rincon/Calendario/Juegos).
   // setTimeout y no rAF: con la pestaña en segundo plano rAF se congela y las
@@ -477,20 +467,6 @@ function bind() {
   setTimeout(() => {
     page.querySelectorAll('.mc-world-card.animate-in, .mc-item.animate-in').forEach(el => el.classList.add('visible'));
   }, 30);
-
-  // Barra superior de secciones: Galería | Memes | Audios | Minecraft
-  page.querySelectorAll('[data-subnav]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const sub = btn.dataset.subnav;
-      const target = sub === 'galeria' ? '/galeria' : sub === 'memes' ? '/memes' : sub === 'audios' ? '/audios' : '/minecraft';
-      currentRouter?.navigate(target);
-    });
-  });
-
-  // Volver al Rincón (lista)
-  page.querySelector('[data-mc-back]')?.addEventListener('click', () => {
-    currentRouter?.navigate('/rincon');
-  });
 
   // Volver a la lista de mundos (detalle)
   page.querySelector('[data-mc-back-world]')?.addEventListener('click', () => {
@@ -526,6 +502,7 @@ function bind() {
       openWorldCardMenu(btn.dataset.menuWorld);
     });
   });
+  page.querySelector('#mcWorldActionsBtn')?.addEventListener('click', () => openWorldCardMenu(currentWorldId, true));
 
   // Detalle: subir archivos
   const fileInput = page.querySelector('#mcFileInput');
@@ -549,13 +526,17 @@ function bind() {
   page.querySelector('#mcEditWorldBtn')?.addEventListener('click', () => openWorldEditor(getWorld(currentWorldId)));
   page.querySelector('#mcDeleteWorldBtn')?.addEventListener('click', () => confirmDeleteWorld(getWorld(currentWorldId)));
 
-  // Items: abrir en lightbox
-  const world = getWorld(currentWorldId);
+  // Items: abrir en lightbox; las acciones de descripción y borrado aparecen
+  // dentro del visor y solo para el rol que ya puede editar este mundo.
   const items = currentWorldId ? worldItems(currentWorldId) : [];
   const mediaItems = items.map(it => ({
     type: it.type,
     src: it.src,
-    caption: it.caption || ''
+    caption: it.caption || '',
+    actions: userStore.isAdmin ? [
+      { label: 'Editar descripción', run: () => editWorldMemoryCaption(it) },
+      { label: 'Eliminar recuerdo', danger: true, run: () => confirmDeleteWorldMemory(it) }
+    ] : []
   }));
   page.querySelectorAll('.mc-item').forEach(card => {
     const idx = Number(card.dataset.index);
@@ -564,36 +545,14 @@ function bind() {
     card.querySelector('.mc-item-media')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMedia(); } });
   });
 
-  // Items: descripción individual (admin) — guarda al perder el foco / Enter
-  page.querySelectorAll('.mc-item-caption').forEach(input => {
-    const save = () => {
-      updateItem(input.closest('.mc-item').dataset.mcItem, { caption: input.value.trim() });
-    };
-    input.addEventListener('change', save);
-    input.addEventListener('blur', save);
-    input.addEventListener('keydown', (e) => {
-      // Enter de un IME en composición no debe cerrar el campo.
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-    });
-  });
-
-  // Items: eliminar (admin)
-  page.querySelectorAll('.mc-item-del').forEach(btn => {
-    btn.addEventListener('click', () => {
-      removeItem(btn.dataset.del);
-      render();
-      bind();
-      showToast('Recuerdo eliminado ✓', 'success');
-    });
-  });
 }
 
 // ==========================================
 // RENDER + INIT
 // ==========================================
 function render() {
-  page.innerHTML = currentWorldId ? renderWorldDetail() : renderWorldsList();
+  const content = currentWorldId ? renderWorldDetail() : renderWorldsList();
+  page.innerHTML = memoriesShell('minecraft', content);
 }
 
 export function MinecraftPage(router) {

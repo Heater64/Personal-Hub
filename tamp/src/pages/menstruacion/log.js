@@ -23,7 +23,7 @@ export function renderLog(ctx) {
           <p class="cy-log-eyebrow">${esHoy ? 'Hoy' : 'Día elegido'}</p>
           <h2 class="cy-log-title">${escapeHtml(fmtLong(date))}</h2>
         </div>
-        ${log ? badge('Registrado', 'log') : badge('Sin registro')}
+        <div class="cy-log-head__status">${log ? badge('Registrado', 'log') : badge('Sin registro')}<span class="cy-dirty-indicator" data-dirty-indicator hidden>Cambios pendientes</span></div>
       </header>
 
       <label class="cy-log-pick">
@@ -63,6 +63,11 @@ export function renderLog(ctx) {
 export function bindLog(root, ctx) {
   const dateInput = root.querySelector('#cyLogDate');
   dateInput?.addEventListener('change', () => {
+    const form = root.querySelector('[data-log-form]');
+    if (form?.dataset.dirty === 'true' && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos?')) {
+      dateInput.value = ctx.ui.logDate;
+      return;
+    }
     ctx.ui.logDate = dateInput.value || ctx.today;
     ctx.repaint();
   });
@@ -72,6 +77,8 @@ export function bindLog(root, ctx) {
 
   root.querySelectorAll('[data-open-log]').forEach(btn => {
     btn.addEventListener('click', () => {
+      const form = root.querySelector('[data-log-form]');
+      if (form?.dataset.dirty === 'true' && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos?')) return;
       ctx.ui.logDate = btn.dataset.openLog;
       ctx.repaint();
     });

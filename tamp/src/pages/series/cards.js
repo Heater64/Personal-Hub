@@ -8,8 +8,6 @@ import {
   getProgressPosition,
   getItemStatus,
   statusLabel,
-  isImported,
-  getOrigin,
   typeLabel
 } from '../../services/seriesData.js';
 import { isFavorite } from './store.js';
@@ -36,10 +34,10 @@ export function posterInner(item, { lazy = true } = {}) {
 
 function statusPill(item) {
   const status = getItemStatus(item);
-  if (status === 'terminada') return `<span class="sx-badge sx-badge--done${item.tipo === 'pelicula' ? ' series-card-watched' : ''}">Vista</span>`;
+  if (status === 'terminada') return `<span class="series-card-watched sx-seen-indicator" role="img" aria-label="Vista" title="Vista">${icon('check', 13)}</span>`;
   if (status === 'en_curso') {
     const { percent } = getProgressPosition(item);
-    return `<span class="sx-badge">${percent}%</span>`;
+    return `<span class="sx-badge sx-badge--progress" aria-label="${percent}% visto">${percent}%</span>`;
   }
   if (status === 'pendiente') return `<span class="sx-badge sx-badge--soft">Pendiente</span>`;
   if (status === 'abandonada') return `<span class="sx-badge sx-badge--soft">Abandonada</span>`;
@@ -61,7 +59,7 @@ export function gridCardHTML(item) {
       </div>
       <div class="sx-card-body">
         <h4>${title}</h4>
-        <p>${escapeHtml(meta)}${isImported(item) ? '' : ' · manual'}</p>
+        <p>${escapeHtml(meta)}</p>
       </div>
     </article>
   `;
@@ -70,20 +68,23 @@ export function gridCardHTML(item) {
 export function libraryRowHTML(item) {
   const percent = item.tipo === 'serie' ? getProgressPosition(item).percent : 0;
   const status = getItemStatus(item);
+  const fav = isFavorite(item.id);
+  const title = escapeHtml(item.titulo || 'Sin título');
   return `
-    <button type="button" class="sx-row" data-open="${escapeHtml(item.id)}">
+    <article class="sx-row" data-open="${escapeHtml(item.id)}" tabindex="0" role="button" aria-label="Abrir ${title}">
       <span class="sx-row-poster">${posterInner(item)}</span>
       <span class="sx-row-body">
-        <span class="sx-row-title">${escapeHtml(item.titulo || 'Sin título')}</span>
-        <span class="sx-row-meta">${typeLabel(item)}${item.anio ? ` · ${escapeHtml(item.anio)}` : ''} · ${statusLabel(status)}${getOrigin(item) === 'manual' ? ' · manual' : ''}</span>
+        <span class="sx-row-title">${title}</span>
+        <span class="sx-row-meta">${typeLabel(item)}${item.anio ? ` · ${escapeHtml(item.anio)}` : ''} · ${statusLabel(status)}</span>
         ${item.tipo === 'serie' && percent > 0 ? `<span class="sx-row-bar"><i style="width:${percent}%"></i></span>` : ''}
       </span>
-      <span class="sx-row-score">${percent > 0 ? `${percent}%` : ''}</span>
-    </button>
+      ${percent > 0 ? `<span class="sx-row-score">${percent}%</span>` : ''}
+      <button type="button" class="sx-row-fav${fav ? ' is-on' : ''}" data-fav="${escapeHtml(item.id)}" aria-label="${fav ? 'Quitar de favoritas' : 'Añadir a favoritas'}" aria-pressed="${fav}">${bookmarkIcon(fav)}</button>
+    </article>
   `;
 }
 
-/** Tarjeta horizontal de «Estamos viendo». */
+/** Tarjeta horizontal de «Continuar viendo». */
 export function continueCardHTML(item) {
   const position = getProgressPosition(item);
   const percent = position.percent;
@@ -92,9 +93,7 @@ export function continueCardHTML(item) {
   const seasonLabel = current && !/^temporada\s+\d+$/i.test(current.seasonTitle || '')
     ? current.seasonTitle
     : `T${(current?.seasonIndex ?? 0) + 1}`;
-  const watchedLabel = current
-    ? `${seasonLabel} · E${current.episodeNumber}`
-    : `${position.total} episodios`;
+  const watchedLabel = current ? `${seasonLabel} · E${current.episodeNumber}` : 'Aún sin episodios vistos';
   return `
     <article class="sx-continue" data-open="${escapeHtml(item.id)}">
       <div class="sx-continue-poster">${posterInner(item)}</div>
@@ -109,7 +108,7 @@ export function continueCardHTML(item) {
       <div class="sx-continue-actions">
         <div class="sx-step-group">
           <button type="button" class="sx-step" data-watch-item="${escapeHtml(item.id)}" data-watch-step="-1" aria-label="Quitar el último episodio visto" title="Quitar el último episodio visto"${position.done ? '' : ' disabled'}>${icon('minus', 17)}</button>
-          <button type="button" class="sx-step sx-step--plus" data-watch-item="${escapeHtml(item.id)}" data-watch-step="1" aria-label="Marcar ${escapeHtml(next?.episodeTitle || 'el siguiente episodio')} como visto" title="Marcar el siguiente episodio como visto"${next ? '' : ' disabled'}>${icon('plus', 17)}</button>
+          <button type="button" class="sx-step sx-step--plus" data-watch-item="${escapeHtml(item.id)}" data-watch-step="1" aria-label="Marcar episodio ${next?.globalNumber ?? ''} como visto: ${escapeHtml(next?.episodeTitle || 'serie completa')}" title="Marcar el siguiente episodio como visto"${next ? '' : ' disabled'}>${icon('plus', 17)}<span>Episodio ${next?.globalNumber ?? '—'}</span></button>
         </div>
         <button type="button" class="sx-more" data-menu-item="${escapeHtml(item.id)}" aria-label="Más acciones">${icon('more', 17)}</button>
       </div>
@@ -131,22 +130,21 @@ export function pendingCardHTML(pending) {
 }
 
 /** Resultado externo (Descubrir): portada limpia, sin sinopsis ni botones. */
-export function externalCardHTML(title, { inLibrary, inWatchlist, index = 0 }) {
+export function externalCardHTML(title, { inLibrary, inWatchlist, canAdd = false, index = 0 }) {
   const name = escapeHtml(title.titulo || 'Sin título');
-  const badge = inLibrary
-    ? '<span class="sx-badge sx-badge--done">En biblioteca</span>'
-    : inWatchlist
-      ? '<span class="sx-badge sx-badge--soft">En la lista</span>'
-      : '';
+  const score = Number(title.valoracion) > 0 && Number(title.voteCount) >= 10 ? `<span class="sx-discover-score" aria-label="Valoración de TMDB ${Number(title.valoracion).toFixed(1)} de 10">${icon('star', 13)} ${Number(title.valoracion).toFixed(1)}</span>` : '';
   return `
     <article class="sx-card sx-card--external" data-external-index="${Number(index) || 0}" tabindex="0" role="button" aria-label="Abrir ${name}">
       <div class="sx-poster">
         ${posterInner(title)}
-        ${badge}
+        ${inLibrary
+          ? '<button type="button" class="sx-discover-save is-saved" data-discover-saved aria-label="En biblioteca. Abrir ficha guardada">' + icon('check', 17) + '</button>'
+          : canAdd ? `<button type="button" class="sx-discover-save" data-discover-add aria-label="Añadir ${name} a la biblioteca">${icon('plus', 18)}</button>` : ''}
+        ${!inLibrary && inWatchlist ? '<span class="sx-discover-watch" aria-label="En la lista compartida">En la lista</span>' : ''}
       </div>
       <div class="sx-card-body">
         <h4>${name}</h4>
-        <p>${typeLabel(title)}${title.anio ? ` · ${escapeHtml(title.anio)}` : ''}${title.valoracion ? ` · ★ ${Number(title.valoracion).toFixed(1)}` : ''}</p>
+        <p>${typeLabel(title)}${title.anio ? ` · ${escapeHtml(title.anio)}` : ''}${score ? ` · ${score}` : ''}</p>
       </div>
     </article>
   `;

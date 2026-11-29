@@ -17,7 +17,7 @@ import {
   albumMeta, photoTs
 } from '../../services/galleryData.js';
 import {
-  memeAlbums, memeItems, memePoster, albumCover as memeAlbumCover,
+  memeAlbums, memeItems, memePoster, albumMeta as memeMeta,
   albumSummary, libraryStats
 } from '../../services/memesData.js';
 import { ICON_SVGS } from './icons.js';
@@ -151,11 +151,13 @@ export function createGaleria(ctx) {
       if (!photos.length) return;
       // La portada elegida a mano abre el collage.
       const portada = meta[`portada:${folder}`];
+      let cover = '';
       if (portada && photos.includes(portada)) {
         photos.splice(photos.indexOf(portada), 1);
         photos.unshift(portada);
+        cover = portada;
       }
-      list.push({ id: folder, title: meta[`titulo:${folder}`] || folder, photos });
+      list.push({ id: folder, title: meta[`titulo:${folder}`] || folder, photos, cover });
     });
     if (calVideos.length) {
       list.push({ id: 'calendario', title: meta['titulo:calendario'] || 'Del calendario', photos: sortPhotos(calVideos) });
@@ -164,40 +166,43 @@ export function createGaleria(ctx) {
   }
 
   /** Collage 2×2 de portada (mismas clases que los álbumes de memes) */
-  function galleryCollage(photos, prioritize = false) {
+  function galleryCollage(photos, prioritize = false, customCover = '') {
     if (!photos.length) {
       return `<div class="meme-album-collage is-empty">
         <div class="meme-album-empty-icon">${ICON_SVGS['image']}</div>
         <span>Álbum vacío</span>
       </div>`;
     }
-    const previews = photos.slice(0, 4);
+    const chosenCover = customCover ? galleryThumb(customCover, 600) : '';
+    const previews = chosenCover ? [customCover] : photos.slice(0, 4);
     const cells = previews.map((src, i) => {
       const vid = isVideo(src);
-      const thumb = galleryThumb(src, 480);
+      const thumb = chosenCover || galleryThumb(src, 480);
       const media = thumb
         ? `<span class="meme-cell-loader" aria-hidden="true"></span><img src="${escapeHtml(thumb)}" alt="" loading="${prioritize ? 'eager' : 'lazy'}"${prioritize ? ' fetchpriority="high"' : ''} decoding="async"><span class="meme-cell-fallback" aria-hidden="true">${ICON_SVGS['image']}</span>`
         : `<span class="meme-cell-fallback" aria-hidden="true">${vid ? ICON_SVGS['play'] : ICON_SVGS['image']}</span>`;
-      return `<div class="meme-album-cell${vid ? ' is-video' : ''}${thumb ? '' : ' is-no-poster'}" data-cell-index="${i}">${media}${vid ? `<span class="meme-cell-play" aria-hidden="true">${ICON_SVGS['play']}</span>` : ''}</div>`;
+      return `<div class="meme-album-cell${vid ? ' is-video' : ''}${thumb ? '' : ' is-no-poster'}" data-cell-index="${i}">${media}</div>`;
     }).join('');
-    const empty = Array.from({ length: Math.max(0, 4 - previews.length) }, () => '<div class="meme-album-cell is-empty"></div>').join('');
-    return `<div class="meme-album-collage">${cells}${empty}</div>`;
+    return `<div class="meme-album-collage meme-album-collage--${chosenCover ? 'custom' : Math.min(previews.length, 4)}" data-count="${previews.length}">${cells}</div>`;
   }
 
   /** Biblioteca: los álbumes, con el mismo lenguaje visual que Memes */
   function renderGalleryLibrary() {
     const collections = galleryCollections();
     const total = collections[0]?.photos.length || 0;
+    const albumCount = Math.max(0, collections.length - 2);
+    const albums = collections.slice(2);
+    if (state.galleryAlbumSort === 'nombre') albums.sort((a, b) => a.title.localeCompare(b.title, 'es'));
     return `<div class="memes-immersive" id="galeriaRoot">
       <header class="memes-library-head">
         <div class="memes-library-titles">
-          <h2 class="memes-library-title">Nuestros recuerdos ❤️</h2>
-          <p class="memes-library-count">${total} ${total === 1 ? 'foto' : 'fotos'} · ${collections.length} ${collections.length === 1 ? 'álbum' : 'álbumes'}</p>
+          <h2 class="memes-library-title">Galería</h2>
+          <p class="memes-library-count">${total} ${total === 1 ? 'recuerdo' : 'recuerdos'} · ${albumCount} ${albumCount === 1 ? 'álbum' : 'álbumes'}</p>
         </div>
         <div class="memes-library-tools">
           <div class="memes-search">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" id="gallerySearchInput" placeholder="Buscar álbum…" aria-label="Buscar en la galería">
+            <input type="search" id="gallerySearchInput" placeholder="Buscar recuerdos o álbumes…" aria-label="Buscar recuerdos o álbumes">
           </div>
           ${isAdmin ? `
           <button class="meme-add-album" id="galleryAddBtn">
@@ -207,17 +212,23 @@ export function createGaleria(ctx) {
           <input type="file" id="galleryFileInput" accept="image/*" multiple hidden>
         </div>
       </header>
-      <div class="meme-albums-grid" id="galleryCollections">
-        ${collections.map((album, i) => `
-          <div class="meme-album-card card animate-in visible" data-album="${escapeHtml(album.id)}" data-search="${escapeHtml((album.title + ' ' + album.id).toLowerCase())}" style="--enter-delay:${Math.min(i, 8) * 0.05}s" role="button" tabindex="0" aria-label="Abrir álbum ${escapeHtml(album.title)}, ${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}">
-            <div class="meme-album-media">${galleryCollage(album.photos, i === 0)}</div>
-            <div class="meme-album-info">
-              <div class="meme-album-name-row">
-                <h3 class="meme-album-name">${escapeHtml(album.title)}${album.id === 'favoritas' ? ' ❤️' : ''}</h3>
-              </div>
-              <p class="meme-album-sub">${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}</p>
-            </div>
+      <div id="galleryCollections">
+        <div class="gallery-smart-collections">
+          ${collections.slice(0, 2).map(album => `
+            <div class="gallery-smart-card meme-album-card" data-album="${album.id}" data-search="${escapeHtml((album.title + ' ' + album.id).toLowerCase())}" role="button" tabindex="0" aria-label="Abrir ${escapeHtml(album.title)}, ${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}">
+              <span class="gallery-smart-card__icon" aria-hidden="true">${album.id === 'favoritas' ? ICON_SVGS.heart : ICON_SVGS.image}</span>
+              <span class="gallery-smart-card__copy"><strong>${escapeHtml(album.title)}</strong><small>${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}</small></span>
+              ${ICON_SVGS['chevron-right']}
+            </div>`).join('')}
+        </div>
+        <div class="gallery-albums-head"><h3>Nuestros álbumes</h3><label class="gallery-sort-select">Ordenar<select id="galleryAlbumSort" aria-label="Ordenar álbumes"><option value="habitual"${state.galleryAlbumSort === 'habitual' ? ' selected' : ''}>Orden habitual</option><option value="nombre"${state.galleryAlbumSort === 'nombre' ? ' selected' : ''}>Nombre A–Z</option></select></label></div>
+        <div class="meme-albums-grid gallery-albums-grid">
+        ${albums.map((album, i) => `
+          <div class="meme-album-card gallery-album-card" data-album="${escapeHtml(album.id)}" data-search="${escapeHtml((album.title + ' ' + album.id).toLowerCase())}" style="--enter-delay:${Math.min(i, 8) * 0.05}s" role="button" tabindex="0" aria-label="Abrir álbum ${escapeHtml(album.title)}, ${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}">
+            <div class="meme-album-media">${galleryCollage(album.photos, i === 0, album.cover)}</div>
+            <div class="meme-album-info"><h3 class="meme-album-name">${escapeHtml(album.title)}</h3><p class="meme-album-sub">${album.photos.length} ${album.photos.length === 1 ? 'recuerdo' : 'recuerdos'}</p></div>
           </div>`).join('')}
+        </div>
       </div>
       <div class="meme-search-empty" style="display:none">
         <div class="meme-empty-icon">${ICON_SVGS['image']}</div>
@@ -234,13 +245,7 @@ export function createGaleria(ctx) {
     const vidCount = photos.filter(isVideo).length;
     const editables = album.id !== 'favoritas' && album.id !== 'calendario' && album.id !== 'recientes';
     return `<div class="meme-album-view" id="galeriaRoot">
-      <div class="memes-breadcrumb">
-        <button class="memes-breadcrumb-item" data-nav="landing">El Rincón</button>
-        <span class="memes-breadcrumb-sep">/</span>
-        <button class="memes-breadcrumb-item" id="galleryAlbumBack">Galería</button>
-        <span class="memes-breadcrumb-sep">/</span>
-        <span class="memes-breadcrumb-current">${escapeHtml(album.title)}</span>
-      </div>
+      <button class="memories-context-back" id="galleryAlbumBack">${ICON_SVGS['chevron-left']} Álbumes</button>
       <header class="meme-album-head">
         <div>
           <h2 class="meme-album-title">${escapeHtml(album.title)}${album.id === 'favoritas' ? ' ❤️' : ''}</h2>
@@ -266,8 +271,8 @@ export function createGaleria(ctx) {
     return renderGalleryAlbum();
   }
   function memeCollage(items, albumId, prioritize = false) {
-    const previews = items.slice(0, 4);
-    const cover = memeAlbumCover(albumId, items);
+    const customCover = memeMeta()[`portada:${albumId}`];
+    const previews = customCover && items.includes(customCover) ? [customCover] : items.slice(0, 4);
     const imageLoading = prioritize ? 'eager' : 'lazy';
     const imagePriority = prioritize ? ' fetchpriority="high"' : '';
     if (!previews.length) {
@@ -282,13 +287,9 @@ export function createGaleria(ctx) {
       const media = thumb
         ? `<span class="meme-cell-loader" aria-hidden="true"></span><img src="${escapeHtml(thumb)}" alt="" loading="${imageLoading}"${imagePriority} decoding="async"><span class="meme-cell-fallback" aria-hidden="true">${ICON_SVGS['image']}</span>`
         : `<span class="meme-cell-fallback" aria-hidden="true">${isVid ? ICON_SVGS['play'] : ICON_SVGS['image']}</span>`;
-      return `<div class="meme-album-cell ${isVid ? 'is-video' : ''}${thumb ? '' : ' is-no-poster'}" data-cell-index="${i}">${media}${isVid ? `<span class="meme-cell-play" aria-hidden="true">${ICON_SVGS['play']}</span>` : ''}</div>`;
+      return `<div class="meme-album-cell ${isVid ? 'is-video' : ''}${thumb ? '' : ' is-no-poster'}" data-cell-index="${i}">${media}</div>`;
     }).join('');
-    const emptyCells = [...Array(Math.max(0, 4 - previews.length))].map(() => '<div class="meme-album-cell is-empty"></div>').join('');
-    const coverBadge = cover && !items.slice(0, 4).includes(cover)
-      ? `<div class="meme-album-cover-mini"${memePoster(cover) ? ` style="background-image:url('${escapeHtml(cloudinaryThumb(memePoster(cover), 400))}')"` : ''}></div>`
-      : '';
-    return `<div class="meme-album-collage">${cells}${emptyCells}${coverBadge}</div>`;
+    return `<div class="meme-album-collage meme-album-collage--${customCover && previews.length === 1 ? 'custom' : Math.min(previews.length, 4)}" data-count="${previews.length}">${cells}</div>`;
   }
   
   function memeSortAlbums(albums) {
@@ -310,7 +311,7 @@ export function createGaleria(ctx) {
     return `<div class="memes-immersive" id="memesRoot">
       <header class="memes-library-head">
         <div class="memes-library-titles">
-          <h2 class="memes-library-title">Mis álbumes de memes ❤️</h2>
+          <h2 class="memes-library-title">Memes</h2>
           <p class="memes-library-count">${stats.memes} memes · ${stats.albums} álbumes</p>
         </div>
         <div class="memes-library-tools">
@@ -323,15 +324,9 @@ export function createGaleria(ctx) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span>Crear álbum</span>
           </button>` : ''}
-          <div class="meme-sort">
-            <button class="meme-sort-btn" id="memeSortBtn" aria-haspopup="listbox" aria-expanded="false">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M6 12h12M10 18h4"/></svg>
-              <span id="memeSortLabel">${state.memeSort === 'nombre' ? 'Nombre A-Z' : state.memeSort === 'antiguos' ? 'Más antiguos' : 'Más recientes'}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-          </div>
         </div>
       </header>
+      <div class="gallery-albums-head"><h3>Álbumes</h3><button class="meme-sort-btn" id="memeSortBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Ordenar álbumes"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M6 12h12M10 18h4"/></svg><span id="memeSortLabel">${state.memeSort === 'nombre' ? 'Nombre A–Z' : state.memeSort === 'antiguos' ? 'Más antiguos' : 'Más recientes'}</span></button></div>
       ${albums.length ? `
         <div class="meme-albums-grid" id="memesCollectionsGrid">
           ${albums.map((a, i) => {
@@ -344,7 +339,7 @@ export function createGaleria(ctx) {
                 <div class="meme-album-name-row">
                   <h3 class="meme-album-name">${escapeHtml(a.name)}${a.isUser ? ' <span class="meme-album-own">●</span>' : ''}</h3>
                 </div>
-                <p class="meme-album-sub">${s.total} ${s.total === 1 ? 'meme' : 'memes'} · ${s.typeLabel}${isFavCount ? ` · ❤ ${isFavCount}` : ''}</p>
+                <p class="meme-album-sub">${s.total} ${s.total === 1 ? 'meme' : 'memes'}${isFavCount ? ` · ${isFavCount} favoritas` : ''}</p>
               </div>
               </div>
               <button class="meme-album-menu" data-menu="${escapeHtml(a.id)}" aria-label="Opciones de ${escapeHtml(a.name)}" title="Opciones del álbum">⋮</button>
@@ -378,9 +373,6 @@ export function createGaleria(ctx) {
       `}
     </div>`;
   }
-  
-  // Handler del visor de curiosidades — se guarda para poder limpiarlo al salir de la página
-  let datoViewerKeyHandler = null;
   
   // ----- Hero manual + indicadores (sin autoplay) -----
 

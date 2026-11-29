@@ -1,21 +1,21 @@
 /* ==========================================
-   Razones — álbum de razones con desbloqueo
-   por fechas (como el Calendario):
+   Razones — colección de dedicatorias
+   Estructura vertical: encabezado, razón de hoy,
+   colección, filtros y lista.
+
    - Razones con fecha → se desbloquean ese día
    - "Nuevas" = desbloqueadas sin leer
-   - La de hoy sale como "Razón de hoy"
-   - Admin edita texto + fecha de desbloqueo
-
-   Rehecha sobre el sistema de diseño nuevo: cabecera
-   del sistema, chips, lista densa y bottom sheet
-   compartido (antes tenía FAB, sheet e iconos
-   propios duplicados).
+   - La razón de hoy: la que se desbloquea hoy o, si no hay,
+     la elegida por la fecha (la misma para las dos cuentas)
+   - Admin edita texto + fecha de desbloqueo desde un menú
+     contextual, nunca con botones permanentes en cada fila
+   - Lectura en una vista propia con navegación entre razones
    ========================================== */
 
 import '../styles/razones.css';
 import { h, icon, openSheet, closeSheets, toast } from '../components/ui.js';
 import { db } from '../services/db.service.js';
-import { escapeHtml, safeUrl } from '../utils/escape.js';
+import { escapeHtml } from '../utils/escape.js';
 import { userPrefKey } from '../utils/userStorage.js';
 import { todayISO } from '../utils/format.js';
 import { onContentChange } from '../services/realtime.service.js';
@@ -23,6 +23,7 @@ import { userStore } from '../stores/user.store.js';
 import { renderPageHeader } from '../components/PageHeader.js';
 import { reasonOfDay } from '../utils/pro-insights.js';
 import { saveReasonWidget } from '../services/widgets.service.js';
+import { pushOverlayHistory, finalizeOverlayClose } from '../utils/overlayHistory.js';
 
 const FAV_KEY = () => userPrefKey('razonesFavoritas');
 const READ_KEY = () => userPrefKey('razonesRead');
@@ -42,7 +43,21 @@ const DEFAULT_RAZONES = [
   'No son las únicas razones pero así te obligaré a entrar de vez en cuando para ver las nuevas jsjsj',
 ];
 
-const MONTHS_SHORT = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const MONTHS_SHORT = [
+  '',
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
 
 // "Hoy" en España (Europe/Madrid), igual que el calendario y los ánimos.
 function todayStr() {
@@ -56,26 +71,59 @@ function formatDate(s) {
 }
 
 function loadJson(key) {
-  try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; }
+  try {
+    return JSON.parse(localStorage.getItem(key) || '[]');
+  } catch {
+    return [];
+  }
 }
 
-function loadFavs() { return loadJson(FAV_KEY()); }
-function loadRead() { return loadJson(READ_KEY()); }
+function loadFavs() {
+  return loadJson(FAV_KEY());
+}
+function loadRead() {
+  return loadJson(READ_KEY());
+}
 
-function saveFavs(favs) { try { localStorage.setItem(FAV_KEY(), JSON.stringify(favs)); } catch { /* */ } }
-function saveRead(ids) { try { localStorage.setItem(READ_KEY(), JSON.stringify(ids)); } catch { /* */ } }
+function saveFavs(favs) {
+  try {
+    localStorage.setItem(FAV_KEY(), JSON.stringify(favs));
+  } catch {
+    /* sin almacenamiento: queda solo en memoria */
+  }
+}
+function saveRead(ids) {
+  try {
+    localStorage.setItem(READ_KEY(), JSON.stringify(ids));
+  } catch {
+    /* sin almacenamiento: queda solo en memoria */
+  }
+}
+
+/* «01», «02»… a partir del índice 0. */
+function pad2(index) {
+  return String(index + 1).padStart(2, '0');
+}
+
+function excerpt(text, max = 90) {
+  const clean = String(text || '').trim();
+  return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean;
+}
 
 export function RazonesPage() {
   const page = document.createElement('div');
   page.className = 'razones-page';
 
-  let razones = [];            // [{ id, text, date }]
-  let favoritos = loadFavs();  // ids
-  let readIds = loadRead();    // ids leídos
+  let razones = []; // [{ id, text, date }]
+  let favoritos = loadFavs(); // ids
+  let readIds = loadRead(); // ids leídos
   let currentFilter = 'todas';
+  let loadFailed = false;
 
-  const isFav = (id) => favoritos.includes(id);
-  const pad2 = (n) => String(n + 1).padStart(2, '0');
+  let reader = null; // { el, queue, pos, trigger, keyHandler }
+  let rowMenu = null; // { el, trigger, cleanup }
+
+  const isFav = id => favoritos.includes(id);
 
   // ==========================================
   // ESTADOS DE RAZÓN
@@ -92,11 +140,14 @@ export function RazonesPage() {
   // CARGA DE DATOS (db con fallback estático)
   // ==========================================
   async function loadRazones() {
+    loadFailed = false;
     let raw = [];
     try {
       const r = await db.getReasons();
       if (Array.isArray(r) && r.length) raw = r;
-    } catch { /* fallback */ }
+    } catch {
+      loadFailed = true;
+    }
 
     // Normaliza y descarta basura (p. ej. objetos sin texto real que
     // renderizarían como "[object Object]")
@@ -106,7 +157,7 @@ export function RazonesPage() {
         return {
           id: r?.id || `r${i}`,
           text: String(r?.text || r?.reason || '').trim(),
-          date: r?.date || ''
+          date: r?.date || '',
         };
       })
       .filter(r => r.text);
@@ -125,7 +176,8 @@ export function RazonesPage() {
     const migrated = favoritos.map(f =>
       (typeof f === 'number' || /^\d+$/.test(String(f))) && razones[+f] ? razones[+f].id : String(f)
     );
-    favoritos = [...new Set(migrated)];
+    // Un favorito de una razón que ya no existe solo inflaría el contador.
+    favoritos = [...new Set(migrated)].filter(id => razones.some(r => r.id === id));
     saveFavs(favoritos);
   }
 
@@ -137,128 +189,101 @@ export function RazonesPage() {
   async function hydrateFavs() {
     const remote = await db.getRazonesFavorites().catch(() => null);
     if (Array.isArray(remote)) {
-      favoritos = [...new Set(remote.map(String))];
+      favoritos = [...new Set(remote.map(String))].filter(id => razones.some(r => r.id === id));
       saveFavs(favoritos);
     } else if (favoritos.length) {
-      db.saveRazonesFavorites(favoritos).catch(() => { /* sin red: queda local */ });
+      db.saveRazonesFavorites(favoritos).catch(() => {
+        /* sin red: queda local */
+      });
     }
   }
 
   function pushFavs() {
-    db.saveRazonesFavorites(favoritos).catch(() => { /* sin red: queda local */ });
+    db.saveRazonesFavorites(favoritos).catch(() => {
+      // La copia local manda mientras no haya conexión; el aviso es honesto
+      // y no revierte el corazón que la persona acaba de tocar.
+      toast('Sin conexión: el cambio quedó guardado en este dispositivo.');
+    });
   }
 
   // ==========================================
-  // RAZÓN DESTACADA
+  // RAZÓN DE HOY (protagonista única)
+  // Antes había dos tarjetas que competían: una pintaba la razón con fecha de
+  // hoy y la otra una razón del día elegida por la fecha. Ahora es una sola:
+  // manda la razón que se desbloquea hoy; si no hay, la del día (la misma
+  // para las dos cuentas) y, si todo está bloqueado, la próxima en llegar.
+  // La elección sigue alimentando el widget de Android.
   // ==========================================
-  function pickFeatured() {
-    const today = todayStr();
-    const todayIdx = razones.findIndex(r => r.date === today);
-    if (todayIdx !== -1) return { idx: todayIdx, label: 'Razón de hoy' };
-
-    const favIdx = favoritos.length ? razones.findIndex(r => r.id === favoritos[0]) : -1;
-    if (favIdx !== -1 && reasonState(razones[favIdx]) !== 'locked') {
-      return { idx: favIdx, label: 'Una de tus favoritas' };
-    }
-
-    const unlocked = razones.map((_, i) => i).filter(i => reasonState(razones[i]) !== 'locked');
-    if (unlocked.length) {
-      const seed = today.replace(/-/g, '') * 1;
-      return { idx: unlocked[seed % unlocked.length], label: 'Razón del momento' };
-    }
-
-    const locked = razones.map((_, i) => i)
-      .filter(i => reasonState(razones[i]) === 'locked')
-      .sort((a, b) => (razones[a].date || '').localeCompare(razones[b].date || ''));
-    if (locked.length) return { idx: locked[0], label: 'La próxima', locked: true };
-
-    return null;
-  }
-
-  function renderFeatured() {
-    const wrap = page.querySelector('#razonFeatured');
-    if (!wrap) return;
-    const pick = pickFeatured();
-    if (!pick) { wrap.replaceChildren(); return; }
-
-    const { idx, label } = pick;
-    const r = razones[idx];
-    const isLocked = reasonState(r) === 'locked' || pick.locked;
-    const esFav = !isLocked && isFav(r.id);
-
-    const body = h('div', { class: 'razon-spot__body' },
-      h('span', { class: 'razon-spot__label' }, label),
-      h('p', { class: 'razon-spot__text' },
-        isLocked
-          ? `Una razón especial llegará el ${formatDate(r.date)}`
-          : r.text
-      )
-    );
-
-    const btn = h('button', {
-      class: 'razon-spot__main',
-      type: 'button',
-      'aria-label': isLocked ? 'Razón bloqueada' : `Abrir razón ${idx + 1}`
-    },
-      isLocked
-        ? h('span', { class: 'razon-spot__lock', html: icon('lock', 22) })
-        : null,
-      body,
-      isLocked
-        ? null
-        : h('span', { class: 'razon-spot__go' }, 'Abrir ', h('span', { html: icon('chev', 15), 'aria-hidden': 'true' }))
-    );
-
-    const card = h('article', { class: 'razon-spot' }, btn);
-
-    // El corazón va por encima del botón principal (no anida botones).
-    if (!isLocked) {
-      const fav = h('button', {
-        class: `razon-fav${esFav ? ' is-on' : ''}`,
-        type: 'button',
-        'data-id': r.id,
-        'aria-label': esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas',
-        title: esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas',
-        html: icon('heart', 17)
-      });
-      fav.addEventListener('click', () => toggleFav(r.id));
-      card.appendChild(fav);
-    }
-
-    wrap.replaceChildren();
-    wrap.appendChild(card);
-
-    btn.addEventListener('click', () => openSheetReason(idx));
-
-    renderReasonOfDay();
-  }
-
-  /**
-   * Razón del día: la misma para los dos durante todo el día, elegida por la
-   * fecha (no al azar en cada visita). Sale de las razones ya cargadas, así
-   * que no hace falta ningún dato nuevo.
-   */
-  function renderReasonOfDay() {
-    const wrap = page.querySelector('#razonDelDia');
-    if (!wrap) return;
+  function pickDaily() {
     const abiertas = razones.filter(r => reasonState(r) !== 'locked');
     const pick = reasonOfDay(abiertas, todayISO());
     if (!pick) {
-      wrap.replaceChildren();
+      const locked = razones
+        .filter(r => reasonState(r) === 'locked')
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      return locked.length
+        ? { item: locked[0], locked: true, index: razones.indexOf(locked[0]) }
+        : null;
+    }
+    const todayItem = abiertas.find(r => r.date === todayStr());
+    const item = todayItem || pick.item;
+    // El widget de Android conserva su selección de siempre (la elegida por
+    // la fecha), aunque la tarjeta prefiera la razón que se desbloquea hoy.
+    saveReasonWidget({ text: pick.item.text, date: todayISO() });
+    return { item, index: razones.indexOf(item), locked: false };
+  }
+
+  function renderHero() {
+    const wrap = page.querySelector('#razonDelDia');
+    if (!wrap) return;
+    const pick = pickDaily();
+
+    if (!pick) {
+      wrap.innerHTML = `
+        <article class="razon-hero is-empty" aria-labelledby="razonHeroLabel">
+          <p class="razon-hero__label" id="razonHeroLabel">La razón de hoy</p>
+          <p class="razon-hero__empty">Todavía no hay ninguna razón guardada.</p>
+        </article>`;
       return;
     }
-    const idx = razones.indexOf(pick.item);
-    wrap.innerHTML = `
-      <article class="pro-card razon-day">
-        <header class="pro-card__head">
-          <span class="pro-card__kicker">Razón del día</span>
-          <span class="pro-item__meta">${escapeHtml(formatDate(todayISO()))}</span>
-        </header>
-        <p class="razon-day__text">${escapeHtml(pick.item.text)}</p>
-        <button type="button" class="btn" data-day-reason>Abrirla con calma</button>
-      </article>`;
-    wrap.querySelector('[data-day-reason]')?.addEventListener('click', () => openSheetReason(idx));
-    saveReasonWidget({ text: pick.item.text, date: todayISO() });
+
+    const { item, locked } = pick;
+    const idx = pick.index;
+    const dateText = formatDate(locked ? item.date : todayISO());
+
+    const openBtn = h(
+      'button',
+      {
+        class: 'razon-hero__open',
+        type: 'button',
+        'aria-label': locked ? 'Razón todavía bloqueada' : 'Abrir la razón de hoy',
+      },
+      h(
+        'span',
+        { class: 'razon-hero__label', id: 'razonHeroLabel' },
+        locked ? 'La próxima razón' : 'La razón de hoy'
+      ),
+      h('span', { class: 'razon-hero__date' }, locked ? `Se desbloquea el ${dateText}` : dateText),
+      h(
+        'span',
+        { class: 'razon-hero__text' },
+        locked ? `Una razón especial llegará el ${dateText}` : item.text
+      ),
+      locked
+        ? null
+        : h(
+            'span',
+            { class: 'razon-hero__cta' },
+            'Abrir la razón ',
+            h('span', { html: icon('chev', 16), 'aria-hidden': 'true' })
+          )
+    );
+
+    const card = h('article', { class: 'razon-hero' }, openBtn);
+    if (!locked) card.append(favButton(item, { size: 21, className: 'razon-hero__fav' }));
+    wrap.replaceChildren(card);
+
+    openBtn.addEventListener('click', () => openReader(idx));
   }
 
   // ==========================================
@@ -266,10 +291,16 @@ export function RazonesPage() {
   // ==========================================
   function filteredIndexes() {
     if (currentFilter === 'favoritas') {
-      return razones.map((r, i) => ({ r, i })).filter(({ r }) => favoritos.includes(r.id)).map(({ i }) => i);
+      return razones
+        .map((r, i) => ({ r, i }))
+        .filter(({ r }) => favoritos.includes(r.id))
+        .map(({ i }) => i);
     }
     if (currentFilter === 'nuevas') {
-      return razones.map((r, i) => ({ r, i })).filter(({ r }) => reasonState(r) === 'new').map(({ i }) => i);
+      return razones
+        .map((r, i) => ({ r, i }))
+        .filter(({ r }) => reasonState(r) === 'new')
+        .map(({ i }) => i);
     }
     return razones.map((_, i) => i);
   }
@@ -277,137 +308,184 @@ export function RazonesPage() {
   function renderGrid() {
     const grid = page.querySelector('#razonesGrid');
     if (!grid) return;
+    grid.setAttribute('aria-busy', 'false');
     const idxs = filteredIndexes();
 
     if (!idxs.length) {
-      grid.replaceChildren();
-      grid.append(emptyFor(currentFilter));
+      grid.replaceChildren(emptyFor(currentFilter));
+      updateStatus(0);
       return;
     }
 
     const list = h('div', { class: 'razones-listbox' });
-    idxs.forEach(idx => list.append(reasonRow(idx)));
-    grid.replaceChildren();
-    grid.append(list);
+    const frag = document.createDocumentFragment();
+    idxs.forEach(idx => frag.append(reasonRow(idx)));
+    list.append(frag);
+    grid.replaceChildren(list);
+    updateStatus(idxs.length);
+  }
+
+  function updateStatus(count) {
+    const status = page.querySelector('#razonesStatus');
+    if (!status) return;
+    const label = count === 1 ? '1 razón' : `${count} razones`;
+    status.textContent = `${currentFilter === 'todas' ? 'Mostrando' : 'Mostrando en este filtro:'} ${label}.`;
   }
 
   function reasonRow(idx) {
     const r = razones[idx];
     const st = reasonState(r);
-    const esFav = isFav(r.id);
 
     if (st === 'locked') {
-      return h('div', { class: 'razon-row is-locked' },
-        h('span', { class: 'razon-row__num' }, pad2(idx)),
-        h('span', { class: 'razon-row__lock', html: icon('lock', 15), 'aria-hidden': 'true' }),
-        h('span', { class: 'razon-row__main' },
-          h('b', null, 'Razón por llegar'),
-          h('span', { class: 'razon-row__sub' }, `Se desbloquea el ${formatDate(r.date)}`)
+      return h(
+        'div',
+        { class: 'razon-row is-locked' },
+        h(
+          'div',
+          { class: 'razon-row__open is-static' },
+          h('span', { class: 'razon-row__num' }, pad2(idx)),
+          h(
+            'span',
+            { class: 'razon-row__locked' },
+            h(
+              'span',
+              { class: 'razon-row__locked-title' },
+              h('span', { html: icon('lock', 15), 'aria-hidden': 'true' }),
+              h('b', null, 'Razón por llegar')
+            ),
+            h('span', { class: 'razon-row__sub' }, `Se desbloquea el ${formatDate(r.date)}`)
+          )
         )
       );
     }
 
     const isNew = st === 'new';
-    const open = h('button', {
-      class: 'razon-row__open',
-      type: 'button',
-      'data-id': r.id,
-      'aria-label': `Abrir razón ${idx + 1}`
-    },
-      h('span', { class: 'razon-row__num' }, pad2(idx)),
-      h('span', { class: 'razon-row__text' }, r.text),
-      isNew ? h('span', { class: 'razon-row__new' }, 'Nueva') : null
+    const open = h(
+      'button',
+      {
+        class: 'razon-row__open',
+        type: 'button',
+        'data-id': r.id,
+        'aria-label': `Abrir razón ${idx + 1}${isNew ? ', nueva' : ''}`,
+      },
+      h(
+        'span',
+        { class: 'razon-row__num' },
+        pad2(idx),
+        isNew ? h('span', { class: 'razon-row__dot', 'aria-hidden': 'true' }) : null
+      ),
+      h('span', { class: 'razon-row__text' }, r.text)
     );
-    open.addEventListener('click', () => openSheetReason(idx));
+    open.addEventListener('click', () => openReader(idx));
 
-    const fav = h('button', {
-      class: `razon-fav${esFav ? ' is-on' : ''}`,
-      type: 'button',
-      'data-id': r.id,
-      'aria-label': esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas',
-      title: esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas',
-      html: icon('heart', 16)
-    });
-    fav.addEventListener('click', () => toggleFav(r.id));
+    const actions = h('div', { class: 'razon-row__actions' }, favButton(r, { size: 19 }));
 
     if (userStore.isAdmin) {
-      const editBtn = h('button', {
-        class: 'razon-action-btn',
+      const menuBtn = h('button', {
+        class: 'razon-menu-btn',
         type: 'button',
-        title: 'Editar razón',
-        'aria-label': 'Editar razón',
-        html: icon('edit', 14)
+        'aria-label': `Opciones de la razón ${idx + 1}`,
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        html: icon('more', 20),
       });
-      editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openReasonEditor(r);
+      menuBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        openRowMenu(menuBtn, r);
       });
-
-      const delBtn = h('button', {
-        class: 'razon-action-btn is-delete',
-        type: 'button',
-        title: 'Eliminar razón',
-        'aria-label': 'Eliminar razón',
-        html: icon('trash', 14)
-      });
-      delBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        deleteReason(r.id);
-      });
-
-      const adminWrap = h('div', { class: 'razon-row__admin' }, editBtn, delBtn);
-      return h('div', { class: `razon-row${isNew ? ' is-new' : ''}` }, open, adminWrap, fav);
+      actions.append(menuBtn);
     }
 
-    return h('div', { class: `razon-row${isNew ? ' is-new' : ''}` }, open, fav);
+    return h('div', { class: `razon-row${isNew ? ' is-new' : ''}` }, open, actions);
   }
 
   function emptyFor(filter) {
     const conf = {
-      favoritas: ['heart', 'Ninguna guardada todavía', 'Cuando encuentres una que te guste especialmente, guárdala aquí.'],
-      nuevas: ['mail', 'No tienes razones nuevas', 'Cuando se desbloquee una razón nueva aparecerá aquí para que la descubras.'],
-      todas: ['spark', 'Aún no hay razones', 'Vuelve pronto: llegarán razones nuevas muy pronto.']
+      favoritas: [
+        'heart',
+        'Ninguna guardada todavía',
+        'Cuando una razón te llegue especialmente, guárdala con el corazón y la encontrarás aquí.',
+      ],
+      nuevas: [
+        'mail',
+        'No tienes razones nuevas',
+        'Cuando se desbloquee una razón nueva aparecerá aquí para que la descubras.',
+      ],
+      todas: [
+        'spark',
+        'Aún no hay razones',
+        'La colección está vacía. Las razones que se añadan aparecerán aquí.',
+      ],
     }[filter];
     const box = document.createElement('div');
     box.className = 'razones-empty';
-    const btn = h('button', { class: 'btn btn-secondary btn--block', type: 'button' },
-      filter === 'todas' ? 'Ver una razón' : 'Ver todas');
-    btn.addEventListener('click', () => {
-      if (filter === 'todas') openRandom();
-      else setFilter('todas');
-    });
-    box.innerHTML = `<span class="razones-empty__ic">${icon(conf[0], 26)}</span><b>${escapeHtml(conf[1])}</b><p>${escapeHtml(conf[2])}</p>`;
-    box.append(btn);
+    box.innerHTML = `<span class="razones-empty__ic">${icon(conf[0], 24)}</span><b>${escapeHtml(
+      conf[1]
+    )}</b><p>${escapeHtml(conf[2])}</p>`;
+
+    if (filter === 'todas') {
+      if (userStore.isAdmin) {
+        const add = h(
+          'button',
+          { class: 'btn btn-primary', type: 'button' },
+          'Añadir la primera razón'
+        );
+        add.addEventListener('click', () => openReasonEditor(null));
+        box.append(add);
+      }
+    } else {
+      const all = h(
+        'button',
+        { class: 'btn btn-secondary', type: 'button' },
+        'Ver todas las razones'
+      );
+      all.addEventListener('click', () => setFilter('todas'));
+      box.append(all);
+    }
     return box;
   }
 
   // ==========================================
   // FAVORITOS
   // ==========================================
-  function toggleFav(id) {
-    const wasFav = favoritos.includes(id);
-    if (wasFav) {
-      favoritos = favoritos.filter(i => i !== id);
-      toast('Eliminada de tus favoritas');
-    } else {
-      favoritos.push(id);
-      toast('Guardada entre tus favoritas ♥');
-    }
-    saveFavs(favoritos);
-    pushFavs();
-    updateMeta();
-    renderFeatured();
-    if (currentFilter === 'favoritas') renderGrid();
-    else syncFavButtons(id);
+  function favButton(r, { size = 19, className = '' } = {}) {
+    const on = isFav(r.id);
+    const label = on ? 'Quitar de favoritas' : 'Guardar entre tus favoritas';
+    const btn = h('button', {
+      class: `razon-fav${className ? ` ${className}` : ''}${on ? ' is-on' : ''}`,
+      type: 'button',
+      'data-fav-id': r.id,
+      'aria-pressed': String(on),
+      'aria-label': label,
+      title: label,
+      html: icon('heart', size),
+    });
+    btn.addEventListener('click', event => {
+      event.stopPropagation();
+      toggleFav(r.id);
+    });
+    return btn;
   }
 
-  function syncFavButtons(id) {
-    const esFav = isFav(id);
-    page.querySelectorAll(`.razon-fav[data-id="${id}"]`).forEach(btn => {
-      btn.classList.toggle('is-on', esFav);
-      btn.innerHTML = icon('heart', 16);
-      btn.setAttribute('aria-label', esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas');
-      btn.title = esFav ? 'Quitar de favoritas' : 'Guardar entre tus favoritas';
+  function toggleFav(id) {
+    const wasFav = favoritos.includes(id);
+    favoritos = wasFav ? favoritos.filter(i => i !== id) : [...favoritos, id];
+    saveFavs(favoritos);
+    pushFavs();
+    syncFavButtons();
+    updateMeta();
+    if (currentFilter === 'favoritas') renderGrid();
+    toast(wasFav ? 'Eliminada de tus favoritas' : 'Guardada entre tus favoritas ♥');
+  }
+
+  function syncFavButtons() {
+    document.querySelectorAll('[data-fav-id]').forEach(btn => {
+      const on = favoritos.includes(btn.dataset.favId);
+      const label = on ? 'Quitar de favoritas' : 'Guardar entre tus favoritas';
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
     });
   }
 
@@ -420,177 +498,313 @@ export function RazonesPage() {
     readIds.push(r.id);
     saveRead(readIds);
     updateMeta();
-    renderFeatured();
     if (currentFilter === 'nuevas') {
       // En el filtro Nuevas el item debe salir de la lista → re-render
       renderGrid();
     } else {
-      // Quita el badge "Nueva" del item EN SITIO (sin re-animar la lista)
-      const open = page.querySelector(`.razon-row__open[data-id="${r.id}"]`);
-      const item = open?.closest('.razon-row');
-      if (item) {
-        item.classList.remove('is-new');
-        item.querySelector('.razon-row__new')?.remove();
-      }
+      // Quita el punto "Nueva" del item EN SITIO (sin re-animar la lista)
+      [...page.querySelectorAll('.razon-row__open[data-id]')]
+        .filter(el => el.dataset.id === r.id)
+        .forEach(el => {
+          const row = el.closest('.razon-row');
+          if (!row) return;
+          row.classList.remove('is-new');
+          row.querySelector('.razon-row__dot')?.remove();
+        });
     }
   }
 
   // ==========================================
-  // META / CONTADOR
+  // META / CONTADORES
   // ==========================================
   function updateMeta() {
     const meta = page.querySelector('#razonesMeta');
-    if (!meta) return;
-    const n = newCount();
-    const parts = [`${razones.length} ${razones.length === 1 ? 'razón' : 'razones'}`];
-    if (hasDated()) parts.push(n > 0 ? `${n} ${n === 1 ? 'nueva' : 'nuevas'}` : 'sin nuevas');
-    if (favoritos.length) parts.push(`${favoritos.length} ${favoritos.length === 1 ? 'guardada' : 'guardadas'}`);
-    meta.textContent = parts.join(' · ');
+    if (meta) meta.textContent = `${razones.length} ${razones.length === 1 ? 'razón' : 'razones'}`;
+
+    const total = page.querySelector('#razonesTotal');
+    if (total) total.textContent = String(razones.length);
+
     renderTabCounts();
   }
 
   function renderTabCounts() {
     const tabNuevas = page.querySelector('#tabNuevas');
+    const dated = hasDated();
     if (tabNuevas) {
-      tabNuevas.hidden = !hasDated();
+      tabNuevas.hidden = !dated;
       const count = tabNuevas.querySelector('.razones-chip__count');
       if (count) count.textContent = newCount();
     }
-    const tabFavs = page.querySelector('#tabFavs');
-    const favCount = tabFavs?.querySelector('.razones-chip__count');
+    if (!dated && currentFilter === 'nuevas') {
+      currentFilter = 'todas';
+      syncFilterChips();
+    }
+    const favCount = page.querySelector('#tabFavs .razones-chip__count');
     if (favCount) favCount.textContent = favoritos.length;
   }
 
-
-  // ==========================================
-  // GESTIÓN IN-SITU (ADMIN)
-  // ==========================================
-  function openReasonEditor(reasonToEdit = null) {
-    if (!userStore.isAdmin) return;
-    const isNew = !reasonToEdit;
-
-    openSheet(isNew ? 'Nueva razón' : 'Editar razón', () => {
-      const body = document.createElement('div');
-      body.className = 'ow-editor-form razon-editor-form';
-
-      body.innerHTML = `
-        <div class="ow-form-field">
-          <label>¿Por qué la amas? (Texto de la razón)</label>
-          <textarea id="razonText" rows="4" placeholder="Por tu sonrisa, por cómo me cuidas...">${escapeHtml(reasonToEdit?.text || '')}</textarea>
-        </div>
-        <div class="ow-form-field">
-          <label>Fecha de desbloqueo (opcional)</label>
-          <input type="date" id="razonDate" value="${escapeHtml(reasonToEdit?.date || '')}" />
-          <small style="color:var(--text-3);font-size:var(--fs-caption);margin-top:2px;">
-            Si se deja vacío, la razón estará desbloqueada de inmediato. Si pones una fecha futura, aparecerá bloqueada con candado hasta ese día.
-          </small>
-        </div>
-        <div class="ow-editor-actions">
-          <button type="button" class="btn btn-secondary" id="razonCancelBtn">Cancelar</button>
-          <button type="button" class="btn btn-primary" id="razonSaveBtn">${isNew ? 'Guardar razón' : 'Actualizar'}</button>
-        </div>
-      `;
-
-      body.querySelector('#razonCancelBtn').addEventListener('click', closeSheets);
-
-      body.querySelector('#razonSaveBtn').addEventListener('click', async () => {
-        const text = body.querySelector('#razonText').value.trim();
-        const date = body.querySelector('#razonDate').value;
-        if (!text) { toast('Por favor escribe el motivo o razón'); return; }
-
-        const id = reasonToEdit?.id || ('r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
-        const updatedReason = { id, text, date };
-
-        let nextRazones = [...razones];
-        if (isNew) {
-          nextRazones.push(updatedReason);
-        } else {
-          const idx = nextRazones.findIndex(x => x.id === id);
-          if (idx >= 0) nextRazones[idx] = updatedReason;
-          else nextRazones.push(updatedReason);
-        }
-
-        try {
-          await db.saveReasons(nextRazones);
-          razones = nextRazones;
-          updateMeta();
-          renderFeatured();
-          renderGrid();
-          closeSheets();
-          toast(isNew ? 'Razón añadida con éxito ♥' : 'Razón actualizada correctamente ✓');
-        } catch (err) {
-          toast('Error al guardar razón: ' + (err.message || 'Error'));
-        }
-      });
-
-      return body;
+  function syncFilterChips() {
+    page.querySelectorAll('.razones-chip').forEach(chip => {
+      const on = chip.dataset.filter === currentFilter;
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-pressed', String(on));
     });
   }
 
-  async function deleteReason(id) {
-    if (!userStore.isAdmin) return;
-    const r = razones.find(x => x.id === id);
-    if (!r) return;
-    if (!confirm(`¿Eliminar la razón: "${r.text.slice(0, 50)}..."?`)) return;
+  function setFilter(filter) {
+    currentFilter = filter;
+    syncFilterChips();
+    renderGrid();
+  }
 
+  // ==========================================
+  // ESTADO DE CARGA / ERROR DE CONEXIÓN
+  // ==========================================
+  function renderLoadNote() {
+    const note = page.querySelector('#razonesLoadNote');
+    if (!note) return;
+    if (!loadFailed) {
+      note.hidden = true;
+      note.replaceChildren();
+      return;
+    }
+    note.hidden = false;
+    const retry = h('button', { class: 'btn btn-secondary', type: 'button' }, 'Reintentar');
+    retry.addEventListener('click', () => reloadAll(retry));
+    note.replaceChildren(
+      h('span', null, 'No se pudieron actualizar las razones. Se muestra lo último guardado.'),
+      retry
+    );
+  }
+
+  async function reloadAll(button) {
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
     try {
-      const nextRazones = razones.filter(x => x.id !== id);
-      await db.saveReasons(nextRazones);
-      razones = nextRazones;
-      favoritos = favoritos.filter(fId => fId !== id);
-      saveFavs(favoritos);
-      pushFavs();
-      updateMeta();
-      renderFeatured();
-      renderGrid();
-      toast('Razón eliminada ✓');
-    } catch (err) {
-      toast('No se pudo eliminar: ' + (err.message || 'Error'));
+      await loadRazones();
+      await hydrateFavs();
+      renderAll();
+      if (!loadFailed) toast('Razones actualizadas');
+    } finally {
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  function renderSkeleton() {
+    const wrap = page.querySelector('#razonDelDia');
+    if (wrap)
+      wrap.innerHTML = '<div class="razon-hero razon-hero--skeleton" aria-hidden="true"></div>';
+    const grid = page.querySelector('#razonesGrid');
+    if (grid) {
+      grid.setAttribute('aria-busy', 'true');
+      grid.innerHTML = `<div class="razones-listbox razones-listbox--skeleton" aria-hidden="true">${'<div class="razon-skel"></div>'.repeat(5)}</div><span class="sr-only">Cargando razones…</span>`;
     }
   }
 
   // ==========================================
-  // BOTTOM SHEET — razón ampliada
+  // VISTA DE LECTURA
   // ==========================================
-  function openSheetReason(idx) {
+  function buildReader() {
+    const el = document.createElement('div');
+    el.className = 'razon-reader';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'razonReaderPos');
+    el.innerHTML = `
+      <header class="razon-reader__bar">
+        <button type="button" class="razon-reader__back" data-reader-back aria-label="Volver a la lista">
+          ${icon('chevron-left', 22)}
+        </button>
+        <p class="razon-reader__pos" id="razonReaderPos" aria-live="polite"></p>
+        ${
+          userStore.isAdmin
+            ? `<button type="button" class="razon-reader__menu" data-reader-menu aria-label="Opciones de la razón" aria-haspopup="menu">${icon(
+                'more',
+                20
+              )}</button>`
+            : '<span class="razon-reader__spacer" aria-hidden="true"></span>'
+        }
+      </header>
+      <div class="razon-reader__scroll">
+        <article class="razon-reader__card">
+          <p class="razon-reader__kicker">Una de mis razones</p>
+          <blockquote class="razon-reader__quote">
+            <span class="razon-reader__mark" aria-hidden="true">&ldquo;</span>
+            <p data-reader-text></p>
+          </blockquote>
+          <p class="razon-reader__meta" data-reader-meta hidden></p>
+          <div class="razon-reader__actions" data-reader-actions></div>
+        </article>
+      </div>
+      <nav class="razon-reader__nav" aria-label="Navegar entre razones">
+        <button type="button" class="razon-reader__nav-btn" data-reader-prev>
+          ${icon('chevron-left', 18)}<span>Anterior</span>
+        </button>
+        <span class="razon-reader__count" data-reader-count></span>
+        <button type="button" class="razon-reader__nav-btn" data-reader-next>
+          <span>Siguiente</span>${icon('chevron-right', 18)}
+        </button>
+      </nav>`;
+    return el;
+  }
+
+  function paintReader({ animate = false } = {}) {
+    if (!reader) return;
+    const idx = reader.queue[reader.pos];
+    const r = razones[idx];
+    if (!r || reasonState(r) === 'locked') {
+      closeReader({ restoreFocus: false });
+      return;
+    }
+    markRead(idx);
+
+    const el = reader.el;
+    const num = pad2(idx);
+    const total = String(razones.length).padStart(2, '0');
+
+    el.querySelector('#razonReaderPos').textContent = `Razón ${num} de ${total}`;
+    el.querySelector('[data-reader-text]').textContent = r.text;
+
+    const meta = el.querySelector('[data-reader-meta]');
+    if (r.date) {
+      meta.hidden = false;
+      meta.innerHTML = `${icon('calendar', 14)}<span>Se desbloqueó el ${escapeHtml(formatDate(r.date))}</span>`;
+    } else {
+      meta.hidden = true;
+      meta.replaceChildren();
+    }
+
+    const actions = el.querySelector('[data-reader-actions]');
+    const copy = h('button', { class: 'razon-reader__copy', type: 'button' }, 'Copiar');
+    copy.addEventListener('click', () => copyText(r.text));
+    actions.replaceChildren(favButton(r, { size: 22, className: 'razon-reader__fav' }), copy);
+
+    el.querySelector('[data-reader-prev]').disabled = reader.pos <= 0;
+    el.querySelector('[data-reader-next]').disabled = reader.pos >= reader.queue.length - 1;
+    el.querySelector('[data-reader-count]').textContent = `${num} / ${total}`;
+
+    if (animate) {
+      const card = el.querySelector('.razon-reader__card');
+      card.classList.remove('is-in');
+      void card.offsetWidth;
+      card.classList.add('is-in');
+      el.querySelector('.razon-reader__scroll').scrollTop = 0;
+    }
+  }
+
+  function readerQueueFor(idx, queue) {
+    let list = (Array.isArray(queue) ? queue : filteredIndexes()).filter(
+      i => reasonState(razones[i]) !== 'locked'
+    );
+    if (!list.includes(idx)) {
+      list = razones.map((_, i) => i).filter(i => reasonState(razones[i]) !== 'locked');
+    }
+    return list;
+  }
+
+  function openReader(idx, queue) {
     const r = razones[idx];
     if (!r) return;
     if (reasonState(r) === 'locked') {
       toast(`Se desbloquea el ${formatDate(r.date)}`);
       return;
     }
-    markRead(idx);
+    const list = readerQueueFor(idx, queue);
+    if (!list.length) return;
 
-    const esFav = isFav(r.id);
-    const num = pad2(idx);
+    if (reader) closeReader({ restoreFocus: false });
 
-    openSheet(`Razón ${num}`, () => {
-      const body = h('div', { class: 'razon-sheet' });
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const el = buildReader();
+    document.body.append(el);
 
-      body.append(h('p', { class: 'razon-sheet__text' }, r.text));
-      if (r.date) {
-        body.append(h('p', { class: 'razon-sheet__date', html: icon('calendar', 13) + ` Se desbloqueó el ${formatDate(r.date)}` }));
-      }
+    const keyHandler = event => readerKeys(event);
+    document.addEventListener('keydown', keyHandler);
 
-      const favBtn = h('button', {
-        class: `btn btn--block${esFav ? ' is-on' : ''}`,
-        type: 'button',
-        html: icon('heart', 16) + (esFav ? 'Guardada' : 'Guardar')
-      });
-      favBtn.addEventListener('click', () => {
-        toggleFav(r.id);
-        const now = isFav(r.id);
-        favBtn.classList.toggle('is-on', now);
-        favBtn.innerHTML = icon('heart', 16) + (now ? 'Guardada' : 'Guardar');
-      });
+    reader = { el, queue: list, pos: Math.max(0, list.indexOf(idx)), trigger, keyHandler };
 
-      const copyBtn = h('button', { class: 'btn btn-secondary btn--block', type: 'button',
-        html: icon('copy', 16) + 'Copiar' });
-      copyBtn.addEventListener('click', () => copyText(r.text));
-
-      body.append(favBtn, copyBtn);
-      return body;
+    el.querySelector('[data-reader-back]').addEventListener('click', () => closeReader());
+    el.querySelector('[data-reader-prev]').addEventListener('click', () => goReader(-1));
+    el.querySelector('[data-reader-next]').addEventListener('click', () => goReader(1));
+    el.querySelector('[data-reader-menu]')?.addEventListener('click', event => {
+      const current = razones[reader.queue[reader.pos]];
+      if (current) openRowMenu(event.currentTarget, current);
     });
+
+    // El botón Atrás de Android cierra la lectura, no la pantalla.
+    pushOverlayHistory(closeReader);
+    paintReader();
+    el.querySelector('[data-reader-back]')?.focus({ preventScroll: true });
+  }
+
+  function closeReader({ restoreFocus = true } = {}) {
+    if (!reader) return;
+    const { el, trigger, keyHandler } = reader;
+    reader = null;
+    closeRowMenu();
+    document.removeEventListener('keydown', keyHandler);
+    el.remove();
+    finalizeOverlayClose(closeReader);
+    if (restoreFocus) {
+      const target =
+        trigger && trigger.isConnected ? trigger : page.querySelector('.razon-row__open[data-id]');
+      target?.focus?.({ preventScroll: true });
+    }
+  }
+
+  function goReader(delta) {
+    if (!reader) return;
+    const next = reader.pos + delta;
+    if (next < 0 || next >= reader.queue.length) return;
+    reader.pos = next;
+    paintReader({ animate: true });
+  }
+
+  function readerKeys(event) {
+    if (!reader) return;
+    // Una hoja abierta encima (editor, opciones) o un menú desplegable
+    // gestionan sus propias teclas.
+    if (rowMenu || document.querySelector('.overlay')) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeReader();
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      goReader(1);
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      goReader(-1);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+
+    const items = [...reader.el.querySelectorAll('button:not([disabled])')].filter(
+      node => node.offsetParent !== null
+    );
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!reader.el.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus({ preventScroll: true });
+    } else if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
   }
 
   async function copyText(text) {
@@ -603,8 +817,11 @@ export function RazonesPage() {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy') ? done() : toast('No se pudo copiar'); }
-      catch { toast('No se pudo copiar'); }
+      try {
+        document.execCommand('copy') ? done() : toast('No se pudo copiar');
+      } catch {
+        toast('No se pudo copiar');
+      }
       document.body.removeChild(ta);
     };
     if (navigator.clipboard?.writeText) {
@@ -615,22 +832,318 @@ export function RazonesPage() {
   }
 
   // ==========================================
-  // RAZÓN ALEATORIA
+  // MENÚ CONTEXTUAL (solo administración)
+  // En escritorio, desplegable anclado al botón; en móvil, hoja inferior
+  // con el mismo patrón que el resto de PersonalHub.
+  // ==========================================
+  function openRowMenu(trigger, reason) {
+    if (!userStore.isAdmin) return;
+    closeRowMenu();
+    trigger.setAttribute('aria-expanded', 'true');
+
+    if (!window.matchMedia('(min-width: 768px)').matches) {
+      openRowActionsSheet(trigger, reason);
+      return;
+    }
+
+    const menu = h('div', {
+      class: 'razon-menu',
+      role: 'menu',
+      'aria-label': 'Opciones de la razón',
+    });
+    const edit = h('button', { class: 'razon-menu__item', type: 'button', role: 'menuitem' });
+    edit.innerHTML = `${icon('edit', 18)}<span>Editar razón</span>`;
+    const del = h('button', {
+      class: 'razon-menu__item is-danger',
+      type: 'button',
+      role: 'menuitem',
+    });
+    del.innerHTML = `${icon('trash', 18)}<span>Eliminar razón</span>`;
+    menu.append(edit, del);
+    document.body.append(menu);
+
+    const rect = trigger.getBoundingClientRect();
+    const gap = 6;
+    const margin = 8;
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    let left = rect.right - width;
+    left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+    let top = rect.bottom + gap;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - height - gap);
+    }
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+
+    const onPointerDown = event => {
+      if (menu.contains(event.target) || trigger.contains(event.target)) return;
+      closeRowMenu();
+    };
+    const onKeyDown = event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRowMenu({ restoreFocus: true });
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('.razon-menu__item')];
+      const at = items.indexOf(document.activeElement);
+      const next =
+        event.key === 'ArrowDown'
+          ? (at + 1 + items.length) % items.length
+          : (at - 1 + items.length) % items.length;
+      items[next]?.focus();
+    };
+    const onScroll = event => {
+      if (!menu.contains(event.target)) closeRowMenu();
+    };
+    const onResize = () => closeRowMenu();
+
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+
+    rowMenu = {
+      el: menu,
+      trigger,
+      cleanup: () => {
+        document.removeEventListener('pointerdown', onPointerDown, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('scroll', onScroll, true);
+        window.removeEventListener('resize', onResize);
+      },
+    };
+
+    edit.addEventListener('click', () => {
+      closeRowMenu();
+      openReasonEditor(reason);
+    });
+    del.addEventListener('click', () => {
+      closeRowMenu();
+      openDeleteConfirm(reason);
+    });
+    edit.focus({ preventScroll: true });
+  }
+
+  function closeRowMenu({ restoreFocus = false } = {}) {
+    if (!rowMenu) return;
+    const { el, trigger, cleanup } = rowMenu;
+    rowMenu = null;
+    cleanup();
+    el.remove();
+    trigger?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
+  }
+
+  function openRowActionsSheet(trigger, reason) {
+    trigger.setAttribute('aria-expanded', 'false');
+    openSheet('Opciones de la razón', () => {
+      const view = h('div', { class: 'razon-sheet-view' });
+      const list = h('div', { class: 'razon-sheet-actions' });
+      const edit = h('button', { class: 'razon-sheet-action', type: 'button' });
+      edit.innerHTML = `${icon('edit', 20)}<span>Editar razón</span>`;
+      edit.addEventListener('click', () => {
+        swapSheetView(view, buildReasonForm(reason), 'Editar razón');
+      });
+      const del = h('button', { class: 'razon-sheet-action is-danger', type: 'button' });
+      del.innerHTML = `${icon('trash', 20)}<span>Eliminar razón</span>`;
+      del.addEventListener('click', () => {
+        swapSheetView(view, buildDeleteConfirm(reason), 'Eliminar razón');
+      });
+      list.append(edit, del);
+      view.append(list);
+      return view;
+    });
+  }
+
+  function swapSheetView(view, node, title) {
+    const sheet = view.closest('.sheet');
+    const heading = sheet?.querySelector('.sheet-head h2');
+    if (heading && title) heading.textContent = title;
+    view.replaceChildren(node);
+    sheet?.scrollTo?.({ top: 0 });
+  }
+
+  // ==========================================
+  // GESTIÓN (ADMIN): crear, editar, eliminar
+  // ==========================================
+  function openReasonEditor(reasonToEdit = null) {
+    if (!userStore.isAdmin) return;
+    openSheet(reasonToEdit ? 'Editar razón' : 'Nueva razón', () => buildReasonForm(reasonToEdit));
+  }
+
+  function openDeleteConfirm(reason) {
+    if (!userStore.isAdmin) return;
+    openSheet('Eliminar razón', () => buildDeleteConfirm(reason));
+  }
+
+  function buildDeleteConfirm(reason) {
+    const wrap = h('div', { class: 'razon-confirm' });
+    wrap.innerHTML = `<p>Esta razón se eliminará de la colección para siempre.</p><blockquote>${escapeHtml(
+      excerpt(reason.text, 120)
+    )}</blockquote>`;
+    const actions = h('div', { class: 'razon-confirm__actions' });
+    const cancel = h('button', { class: 'btn btn-secondary', type: 'button' }, 'Cancelar');
+    cancel.addEventListener('click', closeSheets);
+    const del = h('button', { class: 'btn btn-danger', type: 'button' }, 'Eliminar razón');
+    del.addEventListener('click', () => deleteReason(reason, del));
+    actions.append(cancel, del);
+    wrap.append(actions);
+    return wrap;
+  }
+
+  function buildReasonForm(reasonToEdit = null) {
+    const isNew = !reasonToEdit;
+    const body = document.createElement('div');
+    body.className = 'ow-editor-form razon-editor-form';
+    body.innerHTML = `
+      <div class="ow-form-field">
+        <label for="razonText">Texto de la razón</label>
+        <textarea id="razonText" rows="4" placeholder="Por tu sonrisa, por cómo me cuidas…" required>${escapeHtml(
+          reasonToEdit?.text || ''
+        )}</textarea>
+        <p class="razon-form__error" id="razonTextError" role="alert" hidden>Escribe el texto de la razón.</p>
+      </div>
+      <div class="ow-form-field">
+        <label for="razonDate">Fecha de desbloqueo <span class="razon-form__optional">(opcional)</span></label>
+        <input type="date" id="razonDate" value="${escapeHtml(reasonToEdit?.date || '')}" />
+        <small>Si la dejas vacía, la razón estará disponible de inmediato. Con una fecha futura aparecerá bloqueada hasta ese día.</small>
+      </div>
+      <p class="razon-form__error" id="razonSaveError" role="alert" hidden></p>
+      <div class="ow-editor-actions">
+        <button type="button" class="btn btn-secondary" id="razonCancelBtn">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="razonSaveBtn">${
+          isNew ? 'Guardar razón' : 'Guardar cambios'
+        }</button>
+      </div>`;
+
+    const textarea = body.querySelector('#razonText');
+    const dateInput = body.querySelector('#razonDate');
+    const saveBtn = body.querySelector('#razonSaveBtn');
+    const cancelBtn = body.querySelector('#razonCancelBtn');
+    const textError = body.querySelector('#razonTextError');
+    const saveError = body.querySelector('#razonSaveError');
+    let saving = false;
+
+    cancelBtn.addEventListener('click', () => {
+      if (!saving) closeSheets();
+    });
+    textarea.addEventListener('input', () => {
+      if (textarea.value.trim()) textError.hidden = true;
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      if (saving) return;
+      const text = textarea.value.trim();
+      const date = dateInput.value;
+      textError.hidden = true;
+      saveError.hidden = true;
+
+      if (!text) {
+        textError.hidden = false;
+        textarea.focus();
+        return;
+      }
+
+      const id =
+        reasonToEdit?.id || 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const updatedReason = { id, text, date };
+
+      const nextRazones = [...razones];
+      if (isNew) {
+        nextRazones.push(updatedReason);
+      } else {
+        const idx = nextRazones.findIndex(x => x.id === id);
+        if (idx >= 0) nextRazones[idx] = updatedReason;
+        else nextRazones.push(updatedReason);
+      }
+
+      saving = true;
+      const originalLabel = saveBtn.textContent;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      saveBtn.setAttribute('aria-busy', 'true');
+      saveBtn.textContent = 'Guardando…';
+
+      try {
+        await db.saveReasons(nextRazones);
+        razones = nextRazones;
+        saving = false;
+        closeSheets();
+        renderAll();
+        if (reader) {
+          const current = razones[reader.queue[reader.pos]];
+          if (!current || reasonState(current) === 'locked') closeReader({ restoreFocus: false });
+          else paintReader();
+        }
+        toast(isNew ? 'Razón añadida' : 'Razón actualizada');
+      } catch {
+        // La hoja sigue abierta con lo escrito: no se pierde el texto.
+        saveError.hidden = false;
+        saveError.textContent = 'No se pudo guardar. Revisa la conexión e inténtalo de nuevo.';
+        toast('No se pudo guardar la razón');
+      } finally {
+        saving = false;
+        if (saveBtn.isConnected) {
+          saveBtn.disabled = false;
+          cancelBtn.disabled = false;
+          saveBtn.removeAttribute('aria-busy');
+          saveBtn.textContent = originalLabel;
+        }
+      }
+    });
+
+    // Al abrir una razón nueva, el teclado va directo al texto.
+    requestAnimationFrame(() => {
+      if (textarea.isConnected) textarea.focus({ preventScroll: true });
+    });
+    return body;
+  }
+
+  async function deleteReason(reason, button) {
+    if (!userStore.isAdmin || !reason) return;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = 'Eliminando…';
+    }
+    try {
+      const nextRazones = razones.filter(x => x.id !== reason.id);
+      await db.saveReasons(nextRazones);
+      razones = nextRazones;
+      favoritos = favoritos.filter(id => id !== reason.id);
+      saveFavs(favoritos);
+      readIds = readIds.filter(id => id !== reason.id);
+      saveRead(readIds);
+      pushFavs();
+      closeSheets();
+      if (reader) closeReader({ restoreFocus: false });
+      renderAll();
+      toast('Razón eliminada');
+    } catch {
+      toast('No se pudo eliminar la razón');
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.textContent = 'Eliminar razón';
+      }
+    }
+  }
+
+  // ==========================================
+  // RAZÓN ALEATORIA (botón de destellos)
   // ==========================================
   function openRandom() {
     const unlocked = razones.map((_, i) => i).filter(i => reasonState(razones[i]) !== 'locked');
-    if (!unlocked.length) { toast('Aún no hay razones desbloqueadas'); return; }
-    openSheetReason(unlocked[Math.floor(Math.random() * unlocked.length)]);
-  }
-
-  function setFilter(filter) {
-    currentFilter = filter;
-    page.querySelectorAll('.razones-chip').forEach(chip => {
-      const on = chip.dataset.filter === filter;
-      chip.classList.toggle('is-active', on);
-      chip.setAttribute('aria-pressed', String(on));
-    });
-    renderGrid();
+    if (!unlocked.length) {
+      toast(razones.length ? 'Todavía no hay razones desbloqueadas' : 'Aún no hay razones');
+      return;
+    }
+    openReader(unlocked[Math.floor(Math.random() * unlocked.length)], unlocked);
   }
 
   // ==========================================
@@ -640,23 +1153,41 @@ export function RazonesPage() {
     ${renderPageHeader({
       title: 'Razones',
       subtitleId: 'razonesMeta',
+      actionsClassName: 'head-actions razones-head-actions',
       actions: `
-        ${userStore.isAdmin ? `<button type="button" class="razones-admin-btn" id="newRazonBtn">${icon('plus', 15)} <span>Añadir razón</span></button>` : ''}
-        <button type="button" class="icon-btn" id="randomBtn" aria-label="Razón aleatoria" title="Razón aleatoria">${icon('spark', 19)}</button>
+        ${
+          userStore.isAdmin
+            ? `<button type="button" class="razones-admin-btn" id="newRazonBtn" aria-label="Añadir razón">${icon(
+                'plus',
+                16
+              )}<span class="razones-admin-btn__label">Añadir razón</span></button>`
+            : ''
+        }
+        <button type="button" class="icon-btn razon-random-btn" id="randomBtn" aria-label="Abrir una razón al azar" title="Razón al azar">${icon(
+          'spark',
+          19
+        )}</button>
       `,
     })}
 
-    <div class="chips razones-chips" role="group" aria-label="Filtrar razones">
-      <button type="button" class="chip razones-chip is-active" data-filter="todas" aria-pressed="true">Todas</button>
-      <button type="button" class="chip razones-chip" data-filter="nuevas" aria-pressed="false" id="tabNuevas" hidden>Nuevas <span class="razones-chip__count">0</span></button>
-      <button type="button" class="chip razones-chip" data-filter="favoritas" aria-pressed="false" id="tabFavs">Favoritas <span class="razones-chip__count">0</span></button>
+    <section id="razonDelDia" class="razon-hero-slot" aria-labelledby="razonHeroLabel"></section>
+
+    <div class="razones-collection">
+      <div class="razones-collection__head">
+        <h2 class="razones-collection__title">Todas nuestras razones</h2>
+        <span class="razones-collection__count" id="razonesTotal">0</span>
+      </div>
+
+      <div class="razones-seg" role="group" aria-label="Filtrar razones">
+        <button type="button" class="razones-chip is-active" data-filter="todas" aria-pressed="true">Todas</button>
+        <button type="button" class="razones-chip" data-filter="nuevas" aria-pressed="false" id="tabNuevas" hidden>Nuevas <span class="razones-chip__count">0</span></button>
+        <button type="button" class="razones-chip" data-filter="favoritas" aria-pressed="false" id="tabFavs">Favoritas <span class="razones-chip__count">0</span></button>
+      </div>
+
+      <p class="razones-note" id="razonesLoadNote" role="status" hidden></p>
+      <section id="razonesGrid"></section>
+      <p class="sr-only" id="razonesStatus" role="status" aria-live="polite"></p>
     </div>
-
-    <div id="razonFeatured"></div>
-
-    <div id="razonDelDia"></div>
-
-    <section id="razonesGrid" aria-live="polite"></section>
   `;
 
   // ==========================================
@@ -669,30 +1200,34 @@ export function RazonesPage() {
   page.querySelector('#randomBtn').addEventListener('click', openRandom);
   page.querySelector('#newRazonBtn')?.addEventListener('click', () => openReasonEditor(null));
 
-  // Carga de datos y primer render
-  const firstPaint = () => {
+  function renderAll() {
     updateMeta();
-    renderFeatured();
+    renderHero();
     renderGrid();
-  };
+    renderLoadNote();
+  }
 
+  // Carga de datos y primer render
+  renderSkeleton();
   loadRazones()
     .catch(() => {
       razones = DEFAULT_RAZONES.map((text, i) => ({ id: `r${i}`, text, date: '' }));
     })
     .then(hydrateFavs)
-    .then(firstPaint);
+    .then(renderAll);
 
   // Tiempo real: si el Admin edita las razones, se recargan al instante.
-  // (Si hay una razón abierta en el sheet, no interrumpir la lectura.)
+  // (Si hay una lectura o una hoja abierta, no se interrumpe.)
   const offContent = onContentChange(['razones'], async () => {
-    if (document.querySelector('.overlay .sheet')) return;
+    if (reader || document.querySelector('.overlay')) return;
     await loadRazones();
-    firstPaint();
+    renderAll();
   });
 
   page.cleanup = () => {
     offContent();
+    closeRowMenu();
+    closeReader({ restoreFocus: false });
     closeSheets();
   };
 

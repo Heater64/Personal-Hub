@@ -4,27 +4,23 @@
    primera pantalla: pinta rápido y no espera a las fotos para arrancar.
    ========================================== */
 
-import { GALLERY_FOLDERS, MEME_FOLDERS, SPB_DATA, isVideo, getVideoPoster } from '../../services/rincon-data.js';
+import { GALLERY_FOLDERS, MEME_FOLDERS, isVideo, getVideoPoster } from '../../services/rincon-data.js';
 import { db } from '../../services/db.service.js';
 import { showToast } from '../../components/Toast.js';
 import { escapeHtml, safeUrl } from '../../utils/escape.js';
-import { startPosterRotation } from '../../utils/posterRotator.js';
 import { player } from '../../services/player.service.js';
-import { renderPageHeader } from '../../components/PageHeader.js';
 import { ICON_SVGS } from './icons.js';
 import { SECTIONS } from './sections.data.js';
-import { agruparPorMundo } from '../../data/mundos.data.js';
 import { state } from './state.js';
 import { getSongCovers } from './songCovers.js';
 
 export function createLanding(ctx) {
   const {
     page, router, isAdmin, render,
-    RINCON_SECTION_ROUTES, cardRotations, stopAllRotations,
+    RINCON_SECTION_ROUTES, stopAllRotations,
     setOffPlayerCard, getOffPlayerCard
   } = ctx;
-  // El guard de una sola pasada sobre las portadas de Canciones.
-  let songCoversPainted = false;
+  let discoverySlides = null;
 
   // ==========================================
   // HELPER: generate a random "Descubre hoy" item
@@ -62,25 +58,12 @@ export function createLanding(ctx) {
           sectionId: 'galeria-memes'
         });
       }
-      // Curiosity
-      if (SPB_DATA?.quickStats?.length) {
-        const s = SPB_DATA.quickStats[Math.floor(Math.random() * SPB_DATA.quickStats.length)];
-        options.push({
-          type: 'curiosity',
-          title: s.label,
-          desc: s.sub,
-          icon: ICON_SVGS[s.icon] || '✦',
-          action: 'Descubrir más',
-          route: null,
-          internal: true,
-          sectionId: 'curiosidades'
-        });
-      }
       // External sections
       const externals = [
         { id: 'juegos', title: 'Juegos', desc: 'Snake, Buscaminas, Ahorcado… ¿cuál probarás hoy?', emoji: '🎮', route: '/juegos' },
         { id: 'canciones', title: 'Canciones', desc: 'La banda sonora de momentos inolvidables.', emoji: '🎵', route: '/canciones' },
-        { id: 'series', title: 'Series', desc: 'Tu tracker personal de series y películas.', emoji: '🎬', route: '/series' }
+        { id: 'series', title: 'Videoteca', desc: 'Nuestras series y películas.', emoji: '🎬', route: '/series' },
+        { id: 'ositos', title: 'OsitosWorld', desc: 'Nuestros pequeños mundos.', emoji: '🧸', route: '/ositos' }
       ];
       options.push(...externals.map(e => ({ ...e, type: 'external', action: 'Entrar', internal: false })));
 
@@ -102,70 +85,78 @@ export function createLanding(ctx) {
   }
 
   function renderLanding() {
-    const descubrir = getDescubreHoySet();
-  
+    const descubrir = discoverySlides || (discoverySlides = getDescubreHoySet());
+
     // Pre-compute section previews
     const sectionPreviews = SECTIONS.map(s => {
       if (s.getPreview) return s.getPreview();
       return {};
     });
-    if (getSongCovers().length) songCoversPainted = true;
     // Detén la rotación de portadas y la suscripción al reproductor del render anterior
     stopAllRotations();
     getOffPlayerCard()();
-  
+
     const fotoCount = Object.values(GALLERY_FOLDERS || {}).flat().length;
     const memeCount = Object.values(MEME_FOLDERS || {}).flat().length;
-  
+
+    page.classList.add('rincon-page--landing');
+    const section = id => SECTIONS.find(item => item.id === id);
+    const preview = id => sectionPreviews[SECTIONS.findIndex(item => item.id === id)] || {};
     page.innerHTML = `
-      ${renderPageHeader({ title: 'El Rincón', subtitle: `${fotoCount} recuerdos · ${memeCount} memes · y mucho más` })}
-  
-      <!-- ===== DESCUBRE HOY (carrusel manual, sin autoplay) ===== -->
+      <header class="rincon-page-head">
+        <div class="rincon-page-head__copy">
+          <h1>El Rincón</h1>
+          <p>${fotoCount} recuerdos · ${memeCount} memes</p>
+        </div>
+        ${isAdmin ? `<button type="button" class="rincon-edit-toggle${state.editMode ? ' is-active' : ''}" id="rinconEditToggle" aria-label="Editar portadas" aria-pressed="${state.editMode}" title="Editar portadas"><span aria-hidden="true">${ICON_SVGS.sliders}</span></button>` : ''}
+      </header>
+
       <section class="rincon-feature" aria-roledescription="carousel" aria-label="Descubre hoy">
         <div class="rincon-feature-slides" id="rinconCarouselView" aria-live="polite">
           ${descubrir.map((item, i) => `
-            <article class="rincon-feature-slide${i === 0 ? ' is-active' : ''}${item.cover ? '' : ' is-icon'}" data-slide="${i}"${i === 0 ? '' : ' hidden'} role="button" tabindex="0" aria-label="${escapeHtml(item.title)}">
-              ${renderFeaturedCard(item)}
+            <article class="rincon-feature-slide rincon-feature-slide--${escapeHtml(item.type || 'default')}${i === 0 ? ' is-active' : ''}${item.cover ? '' : ' is-icon'}" data-slide="${i}"${i === 0 ? '' : ' hidden'} role="button" tabindex="0" aria-roledescription="diapositiva" aria-label="${i + 1} de ${descubrir.length}: ${escapeHtml(item.title)}">
+              ${renderFeaturedCard(item, i, descubrir.length)}
             </article>`).join('')}
         </div>
-        <button type="button" class="rincon-feature-nav" id="rinconPrev" aria-label="Ver sugerencia anterior">${ICON_SVGS['chevron-left']}</button>
-        <button type="button" class="rincon-feature-nav" id="rinconNext" aria-label="Ver sugerencia siguiente">${ICON_SVGS['chevron-right']}</button>
-        <div class="rincon-feature-dots" role="group" aria-label="Elegir sugerencia">
-          ${descubrir.map((item, i) => `
-            <button type="button" class="rincon-feature-dot${i === 0 ? ' is-active' : ''}" data-dot="${i}" aria-label="Ir a la sugerencia ${i + 1} de ${descubrir.length}: ${escapeHtml(item.title)}"${i === 0 ? ' aria-current="true"' : ''}></button>`).join('')}
+        <div class="rincon-feature-controls">
+          <button type="button" class="rincon-feature-nav" id="rinconPrev" aria-label="Ver sugerencia anterior">${ICON_SVGS['chevron-left']}</button>
+          <div class="rincon-feature-dots" role="group" aria-label="Elegir sugerencia">
+            ${descubrir.map((item, i) => `
+              <button type="button" class="rincon-feature-dot${i === 0 ? ' is-active' : ''}" data-dot="${i}" aria-label="Ir a la sugerencia ${i + 1} de ${descubrir.length}: ${escapeHtml(item.title)}"${i === 0 ? ' aria-current="true"' : ''}></button>`).join('')}
+          </div>
+          <button type="button" class="rincon-feature-nav" id="rinconNext" aria-label="Ver sugerencia siguiente">${ICON_SVGS['chevron-right']}</button>
         </div>
       </section>
-  
-      <!-- ===== TARJETAS DE SECCIÓN, AGRUPADAS POR MUNDO ===== -->
-      <h2 class="section-title">Explora el Rincón
-        ${isAdmin ? `<button type="button" class="link rincon-edit-toggle${state.editMode ? ' is-active' : ''}" id="rinconEditToggle" aria-pressed="${state.editMode}">${state.editMode ? '✓ Listo' : 'Editar portadas'}</button>` : ''}
-      </h2>
-      ${agruparPorMundo(SECTIONS)
-        .map(grupo => `
-        <section class="mundo" aria-labelledby="mundo-${grupo.id}">
-          <h3 class="mundo-title" id="mundo-${grupo.id}">
-            <span>${escapeHtml(grupo.label)}</span>
-            ${grupo.hint ? `<span class="mundo-hint">${escapeHtml(grupo.hint)}</span>` : ''}
-          </h3>
-          <div class="rincon-cards-grid">
-            ${grupo.items
-              .map(section => {
-                // El índice global mantiene el escalonado de entrada igual
-                // que con la rejilla plana.
-                const index = SECTIONS.indexOf(section);
-                return renderSectionCard(section, index, sectionPreviews[index]);
-              })
-              .join('')}
-          </div>
-        </section>`)
-        .join('')}
+
+      <section class="rincon-category" aria-labelledby="rinconMemoriesTitle">
+        <header class="rincon-category__head"><h2 id="rinconMemoriesTitle">Recuerdos</h2><p>Todo lo que hemos vivido.</p></header>
+        <div class="rincon-memories">
+          ${renderSectionCard(section('galeria-memes'), 0, preview('galeria-memes'), 'featured')}
+        </div>
+      </section>
+
+      <section class="rincon-category" aria-labelledby="rinconEntertainmentTitle">
+        <header class="rincon-category__head"><h2 id="rinconEntertainmentTitle">Entretenimiento</h2><p>Planes para disfrutar juntos.</p></header>
+        <div class="rincon-entertainment">
+          ${renderSectionCard(section('juegos'), 2, preview('juegos'), 'explore')}
+          ${renderSectionCard(section('canciones'), 3, preview('canciones'), 'explore')}
+          ${renderSectionCard(section('series'), 4, preview('series'), 'videoteca')}
+        </div>
+      </section>
+
+      <section class="rincon-category" aria-labelledby="rinconCreativityTitle">
+        <header class="rincon-category__head"><h2 id="rinconCreativityTitle">Creatividad</h2><p>Nuestros pequeños mundos.</p></header>
+        <div class="rincon-creativity">
+          ${renderSectionCard(section('ositos'), 5, preview('ositos'), 'horizontal')}
+        </div>
+      </section>
     `;
-  
+
     // Animate section cards (staggered entrance)
     requestAnimationFrame(() => {
       page.querySelectorAll('.rincon-card.animate-in').forEach(el => el.classList.add('visible'));
     });
-  
+
     // Carrusel manual "Descubre hoy": una tarjeta visible, sin autoplay.
     const slides = [...page.querySelectorAll('#rinconCarouselView [data-slide]')];
     const dots = [...page.querySelectorAll('.rincon-feature-dot')];
@@ -185,6 +176,8 @@ export function createLanding(ctx) {
         if (active) d.setAttribute('aria-current', 'true');
         else d.removeAttribute('aria-current');
       });
+      const position = page.querySelector('.rincon-feature-position');
+      if (position) position.textContent = `${current + 1} / ${slides.length}`;
     };
     const openSlide = (i) => {
       const item = descubrir[i];
@@ -193,7 +186,6 @@ export function createLanding(ctx) {
         const r = RINCON_SECTION_ROUTES[item.sectionId];
         if (r) { router.navigate(r); return; }
         state.view = item.sectionId;
-        if (item.sectionId === 'curiosidades') state.curiosidadTab = 'landing';
         render();
       } else if (item.route) {
         router.navigate(item.route);
@@ -223,9 +215,10 @@ export function createLanding(ctx) {
         else if (dx >= 40) showSlide(current - 1);
       }, { passive: true });
     }
-  
+
     // Bind section card clicks (clic + teclado) y modo edición de portadas
     page.querySelectorAll('.rincon-card').forEach(card => {
+      if (card.dataset.section === 'series') return;
       const handler = () => {
         const id = card.dataset.section;
         const section = SECTIONS.find(s => s.id === id);
@@ -240,7 +233,6 @@ export function createLanding(ctx) {
           const r = RINCON_SECTION_ROUTES[id];
           if (r) { router.navigate(r); return; }
           state.view = id;
-          if (id === 'curiosidades') state.curiosidadTab = 'landing';
           render();
         } else if (section.href) {
           router.navigate(section.href);
@@ -251,126 +243,62 @@ export function createLanding(ctx) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); }
       });
     });
-  
+
+    page.querySelectorAll('[data-series-open], [data-series-continue]').forEach(button => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.seriesContinue;
+        router.navigate(id ? `/series?v=inicio&id=${encodeURIComponent(id)}` : '/series?v=inicio');
+      });
+    });
+
     // Botón 📷 de cada tarjeta (solo en modo edición)
     page.querySelectorAll('.rincon-card-edit').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); openCoverEditor(btn.dataset.editCover); });
     });
-  
+
     // Toggle "Editar portadas" (solo admin)
     const editToggle = page.querySelector('#rinconEditToggle');
     if (editToggle) editToggle.addEventListener('click', () => { state.editMode = !state.editMode; render(); });
-  
-    // ── Rotación de portadas dentro de las tarjetas (10s, fade suave) ──
-    // Canciones/Series/Juegos/Curiosidades muestran portadas. Con "Seguir
-    // viendo" o una canción sonando, la portada se queda en lo actual.
-    const applySeriesText = (card, c) => {
-      const t = card.querySelector('.rincon-card-title');
-      const d = card.querySelector('.rincon-card-desc');
-      if (t) t.textContent = c.item.titulo;
-      if (d) d.textContent = `Ep. ${c.watched} de ${c.total} · ${c.percent}%`;
-    };
-    const applySongText = (card, info) => {
-      const t = card.querySelector('.rincon-card-title');
-      const d = card.querySelector('.rincon-card-desc');
-      if (t) t.textContent = info.title || 'Canciones';
-      if (d) d.textContent = info.artist || 'La banda sonora de muchos momentos juntos.';
-    };
-    const SONG_DESC = 'La banda sonora de muchos momentos juntos.';
-  
-    SECTIONS.map((s, i) => ({ section: s, preview: sectionPreviews[i] }))
-      .filter(x => x.preview?.posters?.length)
-      .forEach(({ section, preview }) => {
-        const el = page.querySelector(`.rincon-card[data-section="${section.id}"]`);
-        if (!el) return;
-        const locked = preview.locked || preview.continueList?.[0] || null;
-        if (preview.posters.length > 1) {
-          cardRotations.set(section.id, startPosterRotation(el, preview.posters, {
-            onChange: (i) => {
-              if (section.id === 'series') {
-                const cont = preview.continueList || [];
-                const c = cont.length ? cont[i % cont.length] : null;
-                if (c) applySeriesText(el, c);
-              }
-            }
-          }));
-        }
-        // Estado inicial fijado: título en curso (Series) o canción sonando (Canciones)
-        if (section.id === 'series' && locked) applySeriesText(el, locked);
-        if (section.id === 'canciones' && locked) applySongText(el, locked);
-      });
-  
-    // Cambios en el reproductor: si empieza/cambia una canción, la tarjeta de
-    // Canciones se queda con su portada; si se cierra (info → null), vuelve a rotar.
+
+    // La tarjeta conserva su identidad y refleja el tema que está sonando.
     setOffPlayerCard(player.subscribe((e) => {
       if (e.type !== 'change') return;
       const card = page.querySelector('.rincon-card[data-section="canciones"]');
-      const img = card?.querySelector('img.sr-rotating-poster');
-      if (!card || !img) return;
-      const cover = e.info?.cover;
-      if (cover) {
-        // Canción nueva: detén la rotación y quédate con su portada
-        const stop = cardRotations.get('canciones');
-        if (stop) { stop(); cardRotations.delete('canciones'); }
-        img.style.transition = 'none';
-        img.src = cover;
-        applySongText(card, e.info);
-        if (!card.querySelector('.rincon-card-stats')) {
-          const body = card.querySelector('.rincon-card-body');
-          if (body) {
-            let foot = card.querySelector('.rincon-card-foot');
-            if (!foot) {
-              foot = document.createElement('div');
-              foot.className = 'rincon-card-foot';
-              body.appendChild(foot);
-            }
-            const chip = document.createElement('span');
-            chip.className = 'rincon-card-stats';
-            chip.textContent = '♪ Sonando ahora';
-            foot.appendChild(chip);
-          }
-        }
-      } else if (e.info === null) {
-        // Canción cerrada: vuelve a rotar portadas al azar
-        const covers = getSongCovers();
-        const shuffled = covers.toSorted(() => Math.random() - 0.5);
-        if (shuffled.length > 1) {
-          img.style.transition = 'none';
-          img.src = shuffled[0]; // muestra una portada al azar de inmediato
-          cardRotations.set('canciones', startPosterRotation(card, shuffled));
-        }
-        const t = card.querySelector('.rincon-card-title');
-        const d = card.querySelector('.rincon-card-desc');
-        const st = card.querySelector('.rincon-card-stats');
-        if (t) t.textContent = 'Canciones';
-        if (d) d.textContent = SONG_DESC;
-        if (st) st.remove();
-        const foot = card.querySelector('.rincon-card-foot');
-        if (foot && !foot.children.length) foot.remove();
+      if (!card) return;
+      const now = card.querySelector('.rincon-card-now');
+      if (!now) return;
+      const info = e.info;
+      now.hidden = !info;
+      now.textContent = info ? `Sonando · ${[info.title, info.artist].filter(Boolean).join(' — ')}` : '';
+      const img = card.querySelector('.rincon-card-img');
+      const custom = coverEntry('canciones');
+      if (!custom && img && info?.cover) img.src = safeUrl(info.cover);
+      else if (!custom && img && e.info === null) {
+        const fallback = getSongCovers()[0];
+        if (fallback) img.src = safeUrl(fallback);
       }
     }));
   }
-  
-  function renderFeaturedCard(item) {
+
+  function renderFeaturedCard(item, index, total) {
     const cover = item.cover || '';
     const icon = item.emoji || item.icon || '✨';
     return `
-      <div class="rincon-feature-media${cover ? '' : ' is-icon'}">
-        ${cover
-          ? `<img src="${escapeHtml(cover)}" alt="" class="rincon-feature-img" loading="eager">`
-          : `<span class="rincon-feature-glyph">${icon}</span>`
-        }
-      </div>
-      <div class="rincon-feature-shade"></div>
-      <div class="rincon-feature-body">
-        <span class="rincon-feature-tag">✨ Descubre hoy</span>
+      <div class="rincon-feature-copy">
+        <div class="rincon-feature-meta"><span class="rincon-feature-tag">Descubre hoy</span><span class="rincon-feature-position">${index + 1} / ${total}</span></div>
         <h2 class="rincon-feature-title">${escapeHtml(item.title)}</h2>
         ${item.desc ? `<p class="rincon-feature-desc">${escapeHtml(item.desc)}</p>` : ''}
         <span class="rincon-feature-action">${escapeHtml(item.action || 'Abrir')} ${ICON_SVGS['arrow-right']}</span>
       </div>
+      <div class="rincon-feature-media${cover ? '' : ' is-icon'}" aria-hidden="true">
+        ${cover
+          ? `<img src="${escapeHtml(cover)}" alt="" class="rincon-feature-img" loading="${index === 0 ? 'eager' : 'lazy'}"${index === 0 ? ' fetchpriority="high"' : ''} decoding="async">`
+          : `<span class="rincon-feature-glyph">${icon}</span>`
+        }
+      </div>
     `;
   }
-  
+
   /** Entrada de portada normalizada: {url, fit, x, y, z}. Acepta string (legacy) u objeto. */
   function coverEntry(id) {
     const raw = state.covers[id];
@@ -382,91 +310,83 @@ export function createLanding(ctx) {
     const z = Number.isFinite(nz) ? Math.min(3, Math.max(1, nz)) : 1;
     return { url: raw.url || '', fit, x: num(raw.x, 50), y: num(raw.y, 50), z };
   }
-  
-  function renderSectionCard(section, index, preview) {
-    // La portada personalizada (subida/URL) tiene prioridad sobre la dinámica
+
+  function renderSectionCard(section, index, preview, variant = 'explore') {
     const entry = coverEntry(section.id);
-    const cover = entry?.url || preview?.cover || '';
-    const thumbs = preview?.thumbs || [];
+    const cover = entry?.url || (section.id === 'series' && preview?.continueList?.[0]?.item?.portada) || preview?.cover || '';
     const stats = preview?.stats || '';
-    const delay = index * 0.06;
-    // Las tarjetas de la primera pantalla cargan su portada de inmediato: con
-    // loading="lazy" el WebView tardaba segundos en pedirlas y el Rincón se
-    // abría sin ninguna imagen hasta que el navegador decidía cargarlas.
-    const eager = index < 3;
-    const loadingAttr = eager ? 'eager' : 'lazy';
-    const priorityAttr = eager ? ' fetchpriority="high"' : '';
-  
-    let visualHTML = '';
-    if (!entry && preview?.posters?.length) {
-      // Portadas rotatorias dentro de la tarjeta (Series): la primera se muestra
-      // y la rotación la va cambiando; si una falla, cae al emoji de la sección.
-      visualHTML = `<div class="rincon-card-img-wrap">
-        <img class="sr-rotating-poster rincon-card-img" src="${safeUrl(preview.posters[0])}" alt="" loading="${loadingAttr}"${priorityAttr} onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-        <span class="rincon-card-icon-wrap" style="display:none"><span class="rincon-card-emoji">${section.emoji || '✦'}</span></span>
-      </div>`;
-    } else if (thumbs.length >= 4 && (section.id === 'memes' || section.previewType === 'memes')) {
-      // Collage of 4 miniatures
-      visualHTML = `<div class="rincon-card-collage">
-        ${thumbs.map((t, i) => `
-          <div class="rincon-card-collage-cell">
-            <img src="${safeUrl(t.url)}" alt="" loading="${loadingAttr}"${priorityAttr}>
-            ${t.isVideo ? `<span class="rincon-card-collage-play">${ICON_SVGS['play']}</span>` : ''}
-          </div>
-        `).join('')}
-      </div>`;
-    } else if (cover) {
-      // Aplica encuadre (object-fit/object-position) y zoom (scale) solo si hay portada personalizada
-      if (entry) {
-        const zoomStyle = entry.z > 1 ? ` style="transform:scale(${entry.z})"` : '';
-        visualHTML = `<div class="rincon-card-img-wrap">
-          <div class="rincon-card-img-zoom"${zoomStyle}>
-            <img src="${safeUrl(cover)}" alt="" class="rincon-card-img" loading="${loadingAttr}"${priorityAttr} style="object-fit:${entry.fit};object-position:${entry.x}% ${entry.y}%;">
-          </div>
-        </div>`;
-      } else {
-        visualHTML = `<div class="rincon-card-img-wrap">
-          <img src="${safeUrl(cover)}" alt="" class="rincon-card-img" loading="${loadingAttr}"${priorityAttr}>
-        </div>`;
-      }
-    } else {
-      visualHTML = `<div class="rincon-card-icon-wrap">
-        <span class="rincon-card-emoji">${section.emoji || '✦'}</span>
-      </div>`;
+    const loading = index < 3 ? 'eager' : 'lazy';
+    const priority = index < 3 ? ' fetchpriority="high"' : '';
+    const continuing = preview?.continueList?.[0] || null;
+    const image = `<img src="${safeUrl(cover)}" alt="" class="rincon-card-img" loading="${loading}"${priority} decoding="async"${entry ? ` style="object-fit:${entry.fit};object-position:${entry.x}% ${entry.y}%;"` : ''} onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false">`;
+    const visualHTML = cover
+      ? `<div class="rincon-card-img-wrap">${entry ? `<div class="rincon-card-img-zoom"${entry.z > 1 ? ` style="transform:scale(${entry.z})"` : ''}>${image}<span class="rincon-card-image-fallback" hidden aria-hidden="true">${ICON_SVGS[section.icon] || section.emoji || '✦'}</span></div>` : `${image}<span class="rincon-card-image-fallback" hidden aria-hidden="true">${ICON_SVGS[section.icon] || section.emoji || '✦'}</span>`}</div>`
+      : section.id === 'canciones'
+        ? `<div class="rincon-card-icon-wrap rincon-card-icon-wrap--songs" aria-hidden="true"><span class="rincon-song-art-record"><span>${ICON_SVGS.music}</span></span></div>`
+      : `<div class="rincon-card-icon-wrap" aria-hidden="true"><span class="rincon-card-emoji">${section.emoji || '✦'}</span></div>`;
+
+    if (variant === 'videoteca') {
+      const percent = continuing && Number.isFinite(continuing.percent)
+        ? Math.min(100, Math.max(0, continuing.percent)) : null;
+      const episode = continuing
+        ? `Episodio ${continuing.watched}${continuing.total > 0 ? ` de ${continuing.total}` : ''}`
+        : '';
+      const seriesTitle = continuing?.item?.titulo || '';
+      const posterHTML = !continuing ? '' : cover
+        ? `<span class="rincon-videoteca-poster-frame">${entry ? `<span class="rincon-card-img-zoom"${entry.z > 1 ? ` style="transform:scale(${entry.z})"` : ''}><img class="rincon-videoteca-poster" src="${safeUrl(cover)}" alt="Portada de ${escapeHtml(seriesTitle)}" loading="lazy" decoding="async" style="object-fit:${entry.fit};object-position:${entry.x}% ${entry.y}%" onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false"><span class="rincon-videoteca-poster-fallback" hidden>${ICON_SVGS.tv}</span></span>` : `<img class="rincon-videoteca-poster" src="${safeUrl(cover)}" alt="Portada de ${escapeHtml(seriesTitle)}" loading="lazy" decoding="async" onerror="this.hidden=true;if(this.nextElementSibling)this.nextElementSibling.hidden=false"><span class="rincon-videoteca-poster-fallback" hidden>${ICON_SVGS.tv}</span>`}</span>`
+        : `<span class="rincon-videoteca-poster-frame rincon-videoteca-poster-frame--empty" aria-hidden="true">${ICON_SVGS.tv}</span>`;
+      const root = `rincon-card rincon-card--videoteca${state.editMode ? ' is-editing' : ''}`;
+      return `
+        <article class="${root}" data-section="series">
+          ${state.editMode ? `<button type="button" class="rincon-card-edit" data-edit-cover="series" aria-label="Cambiar portada de Videoteca" title="Cambiar portada">${ICON_SVGS.image}</button>` : ''}
+          <header class="rincon-videoteca-head">
+            ${state.editMode
+              ? `<span class="rincon-videoteca-open"><span class="rincon-card-icon-svg">${ICON_SVGS.tv}</span><span class="rincon-videoteca-copy"><strong>Videoteca</strong><small>Nuestras series y películas</small></span>${ICON_SVGS['chevron-right']}</span>`
+              : `<button type="button" class="rincon-videoteca-open" data-series-open aria-label="Abrir Videoteca"><span class="rincon-card-icon-svg">${ICON_SVGS.tv}</span><span class="rincon-videoteca-copy"><strong>Videoteca</strong><small>Nuestras series y películas</small></span>${ICON_SVGS['chevron-right']}</button>`}
+          </header>
+          ${continuing ? `
+            <div class="rincon-videoteca-content">
+              ${posterHTML}
+              <div class="rincon-videoteca-detail">
+                <span class="rincon-videoteca-kicker">Estamos viendo</span>
+                <strong class="rincon-videoteca-title">${escapeHtml(seriesTitle)}</strong>
+                <span class="rincon-videoteca-meta">${episode}</span>
+                ${percent !== null ? `<div class="rincon-videoteca-progress" role="progressbar" aria-label="Progreso de ${escapeHtml(seriesTitle)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div><span class="rincon-videoteca-percent">${percent}% visto</span>` : ''}
+              </div>
+            </div>` : `<div class="rincon-videoteca-empty"><span class="rincon-videoteca-kicker">Para la próxima</span><p>Aún no hay una serie en curso.</p></div>`}
+          ${state.editMode ? '' : `<button type="button" class="rincon-videoteca-cta" ${continuing ? `data-series-continue="${escapeHtml(continuing.item.id)}"` : 'data-series-open'}>${continuing ? 'Seguir viendo' : 'Explorar Videoteca'} ${ICON_SVGS['arrow-right']}</button>`}
+        </article>`;
     }
-  
-    // En modo edición la tarjeta deja de ser un botón global (evita el patrón
-    // botón-dentro-de-botón): el 📷 real es la única acción interactiva.
-    const a11yAttrs = state.editMode ? '' : 'role="button" tabindex="0" aria-label="' + escapeHtml(section.title) + '"';
+
+    const title = section.title;
+    const label = `Abrir ${title}`;
+    const attrs = state.editMode ? '' : `role="button" tabindex="0" aria-label="${escapeHtml(label)}"`;
     return `
-      <div class="rincon-card lift animate-in${state.editMode ? ' is-editing' : ''}" data-section="${section.id}" data-href="${section.href ? escapeHtml(section.href) : ''}" ${a11yAttrs} style="--enter-delay:${delay}s">
-        ${state.editMode ? `<button type="button" class="rincon-card-edit" data-edit-cover="${section.id}" aria-label="Cambiar portada de ${escapeHtml(section.title)}" title="Cambiar portada">📷</button>` : ''}
+      <div class="rincon-card rincon-card--${variant}${state.editMode ? ' is-editing' : ''}" data-section="${section.id}" data-href="${section.href ? escapeHtml(section.href) : ''}" ${attrs}>
+        ${state.editMode ? `<button type="button" class="rincon-card-edit" data-edit-cover="${section.id}" aria-label="Cambiar portada de ${escapeHtml(title)}" title="Cambiar portada">${ICON_SVGS.image}</button>` : ''}
         ${visualHTML}
-        <div class="rincon-card-body">
+        <div class="rincon-card-body rincon-card__body">
           <div class="rincon-card-header">
-            <span class="rincon-card-icon-svg">${ICON_SVGS[section.icon] || ''}</span>
-            <h3 class="rincon-card-title">${escapeHtml(section.title)}</h3>
+            ${variant === 'featured' ? '' : `<span class="rincon-card-icon-svg">${ICON_SVGS[section.icon] || ''}</span>`}
+            <h3 class="rincon-card-title">${escapeHtml(title)}</h3>
             <span class="rincon-card-chev">${ICON_SVGS['chevron-right']}</span>
           </div>
           <p class="rincon-card-desc">${escapeHtml(section.desc)}</p>
-          ${stats || section.dataHint ? `<div class="rincon-card-foot">
-            ${stats ? `<span class="rincon-card-stats">${escapeHtml(stats)}</span>` : ''}
-            ${section.dataHint ? `<span class="rincon-card-hint">${escapeHtml(section.dataHint)}</span>` : ''}
-          </div>` : ''}
+          ${section.id === 'canciones' ? `<p class="rincon-card-now"${preview?.locked ? '' : ' hidden'}>${preview?.locked ? `Sonando · ${escapeHtml([preview.locked.title, preview.locked.artist].filter(Boolean).join(' — '))}` : ''}</p>` : ''}
+          ${stats || section.dataHint ? `<div class="rincon-card-foot">${stats ? `<span class="rincon-card-stats">${escapeHtml(stats)}</span>` : ''}${section.dataHint ? `<span class="rincon-card-hint">${escapeHtml(section.dataHint)}</span>` : ''}</div>` : ''}
         </div>
-      </div>
-    `;
+      </div>`;
   }
-  
+
   // ==========================================
   // EDITOR DE PORTADAS DE TARJETAS (solo admin)
   // ==========================================
   let activeCoverOverlay = null;
-  
+
   function openCoverEditor(sectionId) {
     const section = SECTIONS.find(s => s.id === sectionId);
     if (!section) return;
-  
+
     // Estado pendiente (no se persiste hasta pulsar Guardar)
     const current = coverEntry(sectionId);
     const pending = {
@@ -477,7 +397,7 @@ export function createLanding(ctx) {
       z: current?.z ?? 1              // zoom: 1 = 100%, hasta 3 = 300%
     };
     let currentSrc = ''; // vacío a propósito: fuerza el primer applyPending() a asignar el src
-  
+
     const overlay = document.createElement('div');
     overlay.className = 'rincon-cover-overlay';
     overlay.setAttribute('role', 'dialog');
@@ -525,7 +445,7 @@ export function createLanding(ctx) {
     setTimeout(show, 50); // fallback si rAF está throttled (pestaña en segundo plano)
     activeCoverOverlay = overlay;
     document.body.classList.add('sheet-locked');
-  
+
     const fileInput = overlay.querySelector('.rincon-cover-file');
     const urlInput = overlay.querySelector('.rincon-cover-url');
     const urlRow = overlay.querySelector('.rincon-cover-urlrow');
@@ -542,7 +462,7 @@ export function createLanding(ctx) {
     const saveBtn = overlay.querySelector('#coverSaveBtn');
     const lastFocus = document.activeElement;
     let onCoverKey = null; // se declara antes para poder limpiarlo en close()
-  
+
     // ---- Refleja el estado pendiente en la UI ----
     const applyPending = () => {
       const has = !!pending.url;
@@ -567,7 +487,7 @@ export function createLanding(ctx) {
       });
     };
     applyPending();
-  
+
     // ---- Zoom: slider + botones − / + ----
     const setZoom = (z) => {
       pending.z = Math.min(3, Math.max(1, Math.round(z * 100) / 100));
@@ -578,7 +498,7 @@ export function createLanding(ctx) {
       const delta = Number(b.dataset.zoom) * 0.1;
       setZoom(pending.z + delta);
     }));
-  
+
     // Si la imagen no carga (URL rota/offline), muestra el emoji y avisa
     stageImg.addEventListener('error', () => {
       if (pending.url) {
@@ -587,11 +507,11 @@ export function createLanding(ctx) {
         stageEmoji.hidden = false;
       }
     });
-  
+
     // ---- Arrastre para encuadrar (solo en modo Rellenar/cover) ----
     let drag = null;
     const clamp = (v) => Math.min(100, Math.max(0, v));
-  
+
     const startDrag = (e) => {
       if (pending.fit !== 'cover' || !pending.url) return;
       const nw = stageImg.naturalWidth, nh = stageImg.naturalHeight;
@@ -628,7 +548,7 @@ export function createLanding(ctx) {
     stageImg.addEventListener('pointermove', onDrag);
     stageImg.addEventListener('pointerup', endDrag);
     stageImg.addEventListener('pointercancel', endDrag);
-  
+
     // ---- Teclado: flechas para encuadrar con precisión ----
     stageImg.addEventListener('keydown', (e) => {
       if (pending.fit !== 'cover' || !pending.url) return;
@@ -644,7 +564,7 @@ export function createLanding(ctx) {
       pending.x = nx; pending.y = ny;
       stageImg.style.objectPosition = `${nx}% ${ny}%`;
     });
-  
+
     const close = () => {
       overlay.classList.remove('is-visible');
       document.body.classList.remove('sheet-locked');
@@ -656,14 +576,14 @@ export function createLanding(ctx) {
       }, 260);
     };
     const busy = (b) => overlay.querySelectorAll('.rincon-cover-btn').forEach(bn => { bn.disabled = b; });
-  
+
     // Escape cierra el editor
     onCoverKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); close(); }
     };
     document.addEventListener('keydown', onCoverKey);
     setTimeout(() => overlay.querySelector('.rincon-cover-close')?.focus(), 60);
-  
+
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) { close(); return; }
       const btn = e.target.closest('[data-cc]');
@@ -676,14 +596,14 @@ export function createLanding(ctx) {
       if (act === 'remove') { commitRemove(); return; }
       if (act === 'save') { commitSave(); return; }
     });
-  
+
     // Cambio de modo Rellenar / Ajustar
     fitBtns.forEach(b => b.addEventListener('click', () => {
       pending.fit = b.dataset.fit;
       if (pending.fit === 'contain') { pending.x = 50; pending.y = 50; pending.z = 1; } // centra y deshace zoom al ajustar
       applyPending();
     }));
-  
+
     fileInput.addEventListener('change', async () => {
       const file = fileInput.files?.[0];
       if (!file) { fileInput.value = ''; return; }
@@ -702,7 +622,7 @@ export function createLanding(ctx) {
         busy(false);
       }
     });
-  
+
     async function applyUrl() {
       const url = urlInput.value.trim();
       if (!url) { showToast('Escribe una URL de imagen', 'info'); return; }
@@ -713,7 +633,7 @@ export function createLanding(ctx) {
         applyPending();
       } finally { busy(false); }
     }
-  
+
     async function commitRemove() {
       busy(true);
       try {
@@ -728,7 +648,7 @@ export function createLanding(ctx) {
         showToast(err?.message || 'Error al quitar la portada', 'error');
       } finally { busy(false); }
     }
-  
+
     async function commitSave() {
       if (!pending.url) return;
       busy(true);
@@ -751,7 +671,7 @@ export function createLanding(ctx) {
       } finally { busy(false); }
     }
   }
-  
+
   // ==========================================
   // 2. GALERÍA + MEMES (PRESERVED)
   // ==========================================

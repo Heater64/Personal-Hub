@@ -64,6 +64,7 @@ android/app/capacitor.build.gradle
 *.apk
 !apks/Tamp1.8.apk
 !apks/Tamp1.9.apk
+!apks/Tamp1.9-ubicacion.apk
 
 # Credenciales de Firebase (cuenta de servicio: secreto, va en Vercel)
 firebase-service-account.json
@@ -80,6 +81,9 @@ obscura/
 
 # Capturas y diagnósticos de widgets (no van al repo)
 *.tmp-widgets/
+
+# Captura temporal de verificación con datos reales; no va al repo
+.codex-verify.png
 admin-*.png
 banner-menstruacion.png
 educacion-plegada.png

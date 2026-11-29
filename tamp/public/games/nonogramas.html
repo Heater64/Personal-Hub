@@ -126,6 +126,23 @@
             touch-action: manipulation;
         }
 
+        #gameCanvas:focus-visible {
+            outline: 3px solid var(--accent-gold, #ffd166);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 520px);
             margin: 10px auto 0;
@@ -245,20 +262,24 @@
             <button class="size-btn" data-puzzle="1">Diamante</button>
         </div>
 
+        <p class="sr-only" id="puzzleDescription" role="region" aria-label="Pistas del puzle"></p>
+
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="352" height="332" tabindex="0" aria-label="Nonogramas. Toca para rellenar, botón para marcar X"></canvas>
+            <canvas id="gameCanvas" width="352" height="332" tabindex="0" role="application" aria-label="Nonogramas. Flechas para recorrer, Espacio o Enter para cambiar una casilla"></canvas>
         </div>
 
+        <p class="sr-only" id="boardAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>Clic = rellenar · Clic derecho = marcar X · En móvil usa el botón de modo</span>
+            <span>Flechas: mover · Espacio/Enter: rellenar · X: marcar X · M: cambiar modo · Clic derecho: marcar X · R: reiniciar</span>
         </div>
 
         <div class="mode-row">
-            <button class="btn-ghost" id="modeBtn">✏️ Rellenar</button>
+            <button class="btn-ghost" id="modeBtn" aria-pressed="true">✏️ Rellenar</button>
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🏆</div>
             <h2 id="msgTitle">¡Puzle completado!</h2>
@@ -295,7 +316,11 @@
         ];
 
         const CLUE_W = 56, CLUE_H = 36, PAD = 4, BOARD = 288;
-        let puzzleIdx, sol, rows, cols, grid, errors, time, timerInt, won, modeFill, best;
+        let puzzleIdx, sol, rows, cols, grid, errors, time, timerInt, won, modeFill = true, best;
+        let activeRow = 0, activeCol = 0;
+        const boardAnnounce = document.getElementById('boardAnnounce');
+        const puzzleDescription = document.getElementById('puzzleDescription');
+        const modeBtn = document.getElementById('modeBtn');
 
         best = parseInt(localStorage.getItem('nonogramasBest') || '0', 10);
         document.getElementById('bestDisplay').textContent = best ? best + 's' : '—';
@@ -318,6 +343,8 @@
             grid = Array.from({ length: rows }, () => Array(cols).fill(0));
             errors = 0;
             won = false;
+            activeRow = 0;
+            activeCol = 0;
             time = 0;
             document.getElementById('timeDisplay').textContent = '0s';
             document.getElementById('errorsDisplay').textContent = '0';
@@ -328,7 +355,7 @@
                 time++;
                 document.getElementById('timeDisplay').textContent = time + 's';
             }, 1000);
-            draw();
+            draw(`Puzle ${PUZZLES[puzzleIdx].name}. Partida nueva`);
         }
 
         function cluesFor(line) {
@@ -360,7 +387,7 @@
             } else {
                 SFX.point();
             }
-            draw();
+            draw(mark ? `Fila ${r + 1}, columna ${c + 1}: marcada con X` : `Fila ${r + 1}, columna ${c + 1}: ${grid[r][c] === 1 ? 'rellenada' : 'vacía'}${errors ? `. Errores: ${errors}` : ''}`);
             checkWin();
         }
 
@@ -392,7 +419,19 @@
             document.getElementById('gameMessage').classList.add('show');
         }
 
-        function draw() {
+        function updateAccessibleBoard(message = '') {
+            const rowsClues = sol.map((line, index) => `Fila ${index + 1}: ${cluesFor(line).join(', ')}`).join('. ');
+            const columnsClues = Array.from({ length: cols }, (_, c) => `Columna ${c + 1}: ${cluesFor(sol.map(row => row[c]).join('')).join(', ')}`).join('. ');
+            puzzleDescription.textContent = `${PUZZLES[puzzleIdx].name}, ${rows} filas por ${cols} columnas. Pistas: ${rowsClues}. ${columnsClues}.`;
+            const cell = grid[activeRow][activeCol];
+            const cellState = cell === 1 ? 'rellena' : cell === -1 ? 'marcada con X' : 'vacía';
+            const rowClue = cluesFor(sol[activeRow]).join(', ');
+            const colClue = cluesFor(sol.map(row => row[activeCol]).join('')).join(', ');
+            canvas.setAttribute('aria-label', `Nonogramas, ${PUZZLES[puzzleIdx].name}. Fila ${activeRow + 1}, columna ${activeCol + 1}, ${cellState}. Pista de fila: ${rowClue}. Pista de columna: ${colClue}. Flechas para mover, Espacio o Enter para cambiar.`);
+            if (message) boardAnnounce.textContent = message;
+        }
+
+        function draw(message = '') {
             const W = canvas.width, H = canvas.height;
             ctx.clearRect(0, 0, W, H);
             ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg-deep') || '#0a0a0c';
@@ -439,6 +478,11 @@
             ctx.strokeStyle = 'rgba(255,255,255,0.25)';
             ctx.lineWidth = 2;
             ctx.strokeRect(ox, oy, cols * cell, rows * cell);
+            const active = cellPos(activeRow, activeCol);
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(active.x + 2, active.y + 2, active.cell - 4, active.cell - 4);
+            updateAccessibleBoard(message);
         }
 
         function canvasToCell(e) {
@@ -476,10 +520,13 @@
             if (r >= 0 && r < rows && c >= 0 && c < cols) fill(r, c, !modeFill);
         }, { passive: false });
 
-        document.getElementById('modeBtn').addEventListener('click', () => {
-            modeFill = !modeFill;
-            document.getElementById('modeBtn').textContent = modeFill ? '❌ Marcar X' : '✏️ Rellenar';
-        });
+        function setInputMode(fillMode, announce = true) {
+            modeFill = fillMode;
+            modeBtn.textContent = modeFill ? '✏️ Rellenar' : '❌ Marcar X';
+            modeBtn.setAttribute('aria-pressed', String(modeFill));
+            if (announce) boardAnnounce.textContent = `Modo ${modeFill ? 'rellenar' : 'marcar X'}`;
+        }
+        modeBtn.addEventListener('click', () => setInputMode(!modeFill));
         document.getElementById('msgBtn').addEventListener('click', () => {
             puzzleIdx = (puzzleIdx + 1) % PUZZLES.length;
             localStorage.setItem('nonogramasPuzzle', String(puzzleIdx));
@@ -487,7 +534,20 @@
             startPuzzle();
         });
         document.getElementById('resetBtn').addEventListener('click', startPuzzle);
-        document.addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') startPuzzle(); });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') { startPuzzle(); return; }
+            if (document.activeElement !== canvas) return;
+            if (e.key === 'ArrowLeft' && activeCol > 0) activeCol--;
+            else if (e.key === 'ArrowRight' && activeCol < cols - 1) activeCol++;
+            else if (e.key === 'ArrowUp' && activeRow > 0) activeRow--;
+            else if (e.key === 'ArrowDown' && activeRow < rows - 1) activeRow++;
+            else if (e.key === 'm' || e.key === 'M') { setInputMode(!modeFill); e.preventDefault(); return; }
+            else if (e.key === 'x' || e.key === 'X') { fill(activeRow, activeCol, true); e.preventDefault(); return; }
+            else if (e.key === 'Enter' || e.key === ' ') { fill(activeRow, activeCol, !modeFill); e.preventDefault(); return; }
+            else return;
+            e.preventDefault();
+            draw(`Fila ${activeRow + 1}, columna ${activeCol + 1}`);
+        });
 
         applyPuzzleUI();
         startPuzzle();

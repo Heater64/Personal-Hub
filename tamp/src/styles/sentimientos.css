@@ -1,7 +1,7 @@
 /* ==========================================
    SENTIMIENTOS
-   Cabecera del sistema, registro de ánimo, historial del
-   mes y accesos. Todo sobre ui.css y los tokens: sin
+   Cabecera del sistema, registro de ánimo, calendario
+   del mes y accesos. Todo sobre ui.css y los tokens: sin
    gradients propios, sin sombras propias, sin copies.
    ========================================== */
 
@@ -79,6 +79,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--sp-6);
+  min-width: 44px;
   min-height: 84px;
   padding: var(--sp-12) var(--sp-6);
   border-radius: var(--r-lg);
@@ -310,110 +311,22 @@
 .sent-mood-feedback-text { font-weight: 500; }
 
 /* ==========================================
-   2 · CIFRAS
+   2 · NUESTRO ÁNIMO — el calendario del mes
+   Reutiliza la cuadrícula del historial: una tarjeta más dentro de
+   Sentimientos, sin contenedores ni estilos nuevos.
    ========================================== */
-/* La barra es la puerta: sin ella no se ven las cifras, y empieza plegada. */
-.sent-stats-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  width: 100%;
-  margin-top: var(--sp-12);
-  padding: var(--sp-10) var(--sp-12);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  box-shadow: var(--sh-s);
-  color: var(--text);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--dur-fast), background var(--dur-fast);
-  -webkit-tap-highlight-color: transparent;
-}
+.sent-month { margin-top: var(--sp-12); }
 
-/* display:flex gana a [hidden]: hay que devolverle el ocultado. */
-.sent-stats-toggle[hidden] { display: none; }
-
-.sent-stats-toggle:hover,
-.sent-stats-toggle:focus-visible {
-  border-color: var(--primary-softer);
-  background: var(--surface-2);
-}
-
-.sent-stats-toggle-chev {
-  display: inline-flex;
-  color: var(--text-3);
-  transition: transform var(--dur-fast);
-}
-
-.sent-stats-toggle.is-open .sent-stats-toggle-chev { transform: rotate(180deg); }
-
-.sent-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-8);
-  margin-top: var(--sp-8);
-}
-
-.sent-stats[hidden] { display: none; }
-
-/* La tira de 14 días ocupa la fila entera bajo los contadores. */
-.sent-stats > .pro-strip {
-  grid-column: 1 / -1;
-  margin-top: 0;
-}
-
-.sent-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-  padding: var(--sp-12) var(--sp-8);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  box-shadow: var(--sh-s);
-}
-
-.sent-stat-value {
-  font-family: var(--font-ui);
-  font-size: var(--fs-lg);
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.sent-stat-value--emoji { font-size: var(--fs-xl); }
-
-.sent-stat-label {
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  color: var(--text-3);
-  line-height: 1.3;
-}
-
-/* ==========================================
-   3 · NUESTRO ÁNIMO — los últimos siete días
-   ========================================== */
-.sent-week { margin-top: var(--sp-12); }
-
-.sent-week-head {
+.sent-month-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-12);
   flex-wrap: wrap;
-  margin-bottom: var(--sp-14);
+  margin-bottom: var(--sp-12);
 }
 
-.sent-week-title {
+.sent-month-title {
   margin: 0;
   font-family: var(--font-ui);
   font-size: var(--fs-md);
@@ -422,13 +335,13 @@
   color: var(--text);
 }
 
-.sent-week-sub {
+.sent-month-sub {
   margin: 2px 0 0;
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
-.sent-week-people {
+.sent-month-people {
   display: inline-flex;
   gap: 4px;
   padding: 4px;
@@ -437,8 +350,8 @@
   background: var(--surface-2);
 }
 
-.sent-week-person {
-  min-height: 32px;
+.sent-month-person {
+  min-height: 44px;
   padding: 0 var(--sp-12);
   border: 0;
   border-radius: var(--r-full);
@@ -452,193 +365,24 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.sent-week-person.is-active {
+.sent-month-person.is-active {
   background: var(--primary);
   color: var(--text-on-primary, #fff);
 }
 
-.sent-week-person:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sent-month-person:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-.sent-week-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--sp-6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sent-week-day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: var(--sp-8) 2px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  border: 1px solid transparent;
-}
-
-.sent-week-day.has-mood {
-  background: var(--primary-soft);
-  border-color: var(--primary-softer);
-}
-
-.sent-week-day.is-today { border-color: var(--primary); }
-
-.sent-week-day-wd {
-  font-size: 0.625rem;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--text-3);
-  text-transform: uppercase;
-}
-
-.sent-week-day-num {
-  font-family: var(--font-ui);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.sent-week-day.has-mood .sent-week-day-num,
-.sent-week-day.is-today .sent-week-day-num { color: var(--text); }
-
-.sent-week-day-mark {
+/* Mes y año entre las dos flechas, sobre la cuadrícula. */
+.sent-month-nav {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 20px;
-  max-width: 100%;
-  /* Varias emociones el mismo día caben en una sola línea: la fila de la
-     semana no puede crecer solo porque ese día hubiera tres. */
-  white-space: nowrap;
-  overflow: hidden;
-  font-size: 15px;
-  line-height: 1;
-  letter-spacing: -2px;
-}
-
-/* Sin registro: un hueco discreto, nunca una emoción inventada. */
-.sent-week-day-mark.is-empty {
-  width: 12px;
-  min-height: 12px;
-  margin: 4px 0;
-  border-radius: 50%;
-  border: 1.5px dashed var(--border);
-}
-
-.sent-week-link {
-  display: flex;
-  align-items: center;
   gap: var(--sp-10);
-  width: 100%;
-  margin-top: var(--sp-14);
-  padding: var(--sp-10) var(--sp-12);
-  border-radius: var(--r-md);
-  border: 1px solid var(--border-soft);
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 650;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--dur-fast), background var(--dur-fast);
-  -webkit-tap-highlight-color: transparent;
+  margin-bottom: var(--sp-12);
 }
 
-.sent-week-link:hover,
-.sent-week-link:focus-visible {
-  border-color: var(--primary-softer);
-  background: var(--surface);
-}
-
-.sent-week-link-text { flex: 1; min-width: 0; }
-.sent-week-link-chev { display: inline-flex; color: var(--text-3); }
-
-/* ==========================================
-   4 · HISTORIAL EMOCIONAL (pantalla propia)
-   ========================================== */
-.sent-history { margin-top: var(--sp-12); }
-
-.sent-history-page .sent-history { margin-top: var(--sp-4); }
-
-.sent-history-note {
-  margin: var(--sp-12) 0 0;
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-  color: var(--text-3);
-}
-
-.sent-history-person {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-6);
-  padding: 4px;
-  margin-bottom: var(--sp-14);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--r-full);
-  background: var(--surface-2);
-}
-
-.sent-history-person-btn {
-  min-height: 38px;
-  border: 0;
-  border-radius: var(--r-full);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  cursor: pointer;
-  transition: color var(--dur-fast), background var(--dur-fast);
-}
-
-.sent-history-person-btn.is-active {
-  background: var(--primary);
-  color: var(--text-on-primary, #fff);
-}
-
-.sent-history-person-btn:disabled { opacity: 0.5; cursor: wait; }
-.sent-history-person-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-
-.sent-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-12);
-  flex-wrap: wrap;
-  margin-bottom: var(--sp-16);
-}
-
-.sent-history-title {
-  font-family: var(--font-ui);
-  font-size: var(--fs-md);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text);
-  margin: 0;
-}
-
-.sent-history-sub {
-  margin: 3px 0 0;
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-
-.sent-history-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-}
-
-.sent-history-nav .icon-btn { width: 34px; height: 34px; }
-
-.sent-history-label {
-  min-width: 104px;
+.sent-month-label {
+  min-width: 120px;
   text-align: center;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
@@ -646,6 +390,9 @@
   color: var(--text);
 }
 
+/* ==========================================
+   3 · CALENDARIO DEL MES — siete columnas iguales
+   ========================================== */
 .sent-hist-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -678,6 +425,18 @@
   font: inherit;
 }
 
+.sent-hist-cell.is-openable::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
 .sent-hist-cell.is-offset { background: none; visibility: hidden; }
 .sent-hist-cell.is-future { opacity: 0.35; }
 .sent-hist-cell:disabled { cursor: default; }
@@ -693,7 +452,7 @@
 .sent-hist-cell.is-today { border-color: var(--primary); }
 
 .sent-hist-day {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-3);
   line-height: 1;
@@ -701,7 +460,15 @@
 
 .sent-hist-cell.has-mood .sent-hist-day { color: var(--text); }
 
-.sent-hist-emoji { font-size: 17px; line-height: 1; }
+/* Varios emojis en un mismo día: una sola línea, sin estirar la fila. */
+.sent-hist-emoji {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 18px;
+  line-height: 1;
+  letter-spacing: -2px;
+}
 
 .sent-mood-day-detail { display: grid; gap: var(--sp-10); }
 .sent-mood-day-date {
@@ -743,14 +510,14 @@
 
 .sent-hist-empty small { font-size: var(--fs-xs); color: var(--text-3); }
 
-.sent-history-legend {
+.sent-month-legend {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-8);
   margin-top: var(--sp-14);
 }
 
-.sent-hist-legend-item {
+.sent-month-legend-item {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-6);
@@ -854,7 +621,6 @@
    RESPONSIVE — solo donde de verdad cambia
    ========================================== */
 @media (max-width: 560px) {
-  .sent-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sent-mood-grid { gap: var(--sp-6); }
   .sent-mood-btn { min-height: 76px; padding: var(--sp-10) var(--sp-4); }
   .sent-mood-emoji { font-size: 24px; }
@@ -863,12 +629,8 @@
 @media (max-width: 400px) {
   .sent-mood-label { font-size: 0.625rem; }
   .sent-hist-grid { gap: var(--sp-4); }
-  .sent-hist-cell { min-height: 40px; }
-  .sent-hist-emoji { font-size: 15px; }
-  .sent-history { padding: var(--sp-14); }
-  .sent-week-days { gap: var(--sp-4); }
-  .sent-week-day { padding: var(--sp-6) 1px; }
-  .sent-week-day-mark { font-size: 14px; }
+  .sent-hist-cell { min-height: 44px; }
+  .sent-hist-emoji { font-size: 16px; }
   /* Sigue siendo una tarjeta por fila, solo con la portada más estrecha.
      El alto lo sigue poniendo la tarjeta: aquí no se fija. */
   .sent-card { gap: var(--sp-10); }
@@ -881,11 +643,4 @@
 @media (prefers-reduced-motion: reduce) {
   .sentimientos-page > * { animation: none; }
   .sent-mood-emoji { transition: none; }
-}
-
-/* Varios emojis en un mismo día: que quepan dentro de la celda. */
-.sent-hist-emoji {
-  max-width: 100%;
-  overflow: hidden;
-  letter-spacing: -2px;
 }

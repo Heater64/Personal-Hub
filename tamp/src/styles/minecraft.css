@@ -29,6 +29,7 @@
 /* .chips trae margin-bottom para páginas sin gap; aquí .mc-page ya es un
    flex con gap, así que se anula para no duplicar el espacio. */
 .mc-subnav { margin-bottom: 0; }
+.mc-subnav .chip { min-height: 44px; }
 /* El kicker sube pegado al h1 y por debajo solo le queda el gap del flex. */
 .mc-kicker--page { margin-bottom: 0; }
 .mc-subnav__ic { display: flex; align-items: center; line-height: 1; }
@@ -47,7 +48,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-6);
-  min-height: 36px;
+  min-height: 44px;
   padding: var(--sp-6) var(--sp-12) var(--sp-6) var(--sp-8);
   border: 1px solid var(--border-soft);
   border-radius: var(--r-full);
@@ -96,6 +97,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   padding: 10px 18px;
   border-radius: 60px;
   border: 1px solid var(--theme-accent);
@@ -156,8 +158,8 @@
   top: 10px;
   right: 10px;
   z-index: 3;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -474,4 +476,56 @@
   .mc-worlds-grid { grid-template-columns: 1fr; }
   .mc-items-grid { grid-template-columns: repeat(2, 1fr); }
   .mc-world-hero-body { padding: var(--sp-16); }
+}
+
+/* Recuerdos — presentación cinematográfica y ligera para Minecraft. */
+.memories-shell .mc-page { gap: 20px; }
+.memories-shell .mc-head { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.memories-shell .mc-head-titles { flex: 1; min-width: 0; }
+.memories-shell .mc-title { color: var(--text); font-size: clamp(20px,5.8vw,24px); line-height: 30px; font-weight: 700; }
+.memories-shell .mc-sub { color: var(--text-2); font-size: 14px; line-height: 20px; }
+.memories-shell .mc-add-world { flex: none; min-height: 44px; padding: 0 12px; border-color: var(--primary); border-radius: 12px; color: var(--primary); font-size: 13px; white-space: nowrap; }
+.memories-shell .mc-worlds-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.memories-shell .mc-world-card { padding: 0; border: 0; border-radius: 14px; background: transparent; box-shadow: none; }
+.memories-shell .mc-world-card:hover { transform: none; box-shadow: none; }
+.memories-shell .mc-world-open { cursor: pointer; }
+.memories-shell .mc-world-media { aspect-ratio: 16 / 10; border-radius: 12px; background: var(--surface-2); }
+.memories-shell .mc-world-media.is-empty { border: 0; border-radius: 12px; }
+.memories-shell .mc-world-info { padding: 10px 0 0; }
+.memories-shell .mc-world-name { color: var(--text); font-size: 16px; line-height: 22px; font-weight: 650; }
+.memories-shell .mc-world-desc { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: 13px; line-height: 19px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.memories-shell .mc-world-meta { color: var(--text-3); font-size: 12px; }
+.memories-shell .mc-world-detail-head { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.memories-shell .mc-world-detail-cover { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--surface-2); }
+.memories-shell .mc-world-detail-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.memories-shell .mc-world-detail-cover.is-empty { display: grid; place-items: center; color: var(--text-3); font-size: 40px; }
+.memories-shell .mc-world-detail-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.memories-shell .mc-world-hero-title { margin: 0; color: var(--text); font-size: 24px; line-height: 30px; font-weight: 700; }
+.memories-shell .mc-world-hero-desc { margin: 0; color: var(--text-2); font-size: 14px; line-height: 21px; }
+.memories-shell .mc-world-hero-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--text-2); font-size: 13px; }
+.memories-shell .mc-world-detail-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.memories-shell .mc-world-menu--detail { position: static; width: 44px; height: 44px; border: 1px solid var(--border-soft); color: var(--text); background: var(--surface); backdrop-filter: none; }
+.memories-shell .mc-collection-head { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.memories-shell .mc-collection-head .mc-kicker { color: var(--text-2); font-size: 11px; }
+.memories-shell .mc-collection-title { margin: 2px 0 0; color: var(--text); font-size: 18px; line-height: 24px; font-weight: 650; }
+.memories-shell .mc-items-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.memories-shell .mc-item { min-width: 0; gap: 0; border: 0; border-radius: 10px; background: transparent; }
+.memories-shell .mc-item-media { aspect-ratio: 4 / 3; border-radius: 10px; background: var(--surface-2); }
+.memories-shell .mc-empty { padding: 22px 16px; border: 1px solid var(--border-soft); border-radius: 14px; background: var(--surface); }
+.memories-shell .mc-world-card:focus-within .mc-world-open:focus-visible,
+.memories-shell .mc-item-media:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+@media (max-width: 560px) {
+  .memories-shell .mc-head { align-items: flex-start; }
+  .memories-shell .mc-worlds-grid { grid-template-columns: 1fr; gap: 18px; }
+  .memories-shell .mc-world-card { display: grid; grid-template-columns: minmax(120px,.9fr) minmax(0,1fr); align-items: center; gap: 12px; }
+  .memories-shell .mc-world-open { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(120px,.9fr) minmax(0,1fr); align-items: center; gap: 12px; }
+  .memories-shell .mc-world-media { aspect-ratio: 1; }
+  .memories-shell .mc-world-info { padding: 0; }
+  .memories-shell .mc-world-desc { -webkit-line-clamp: 2; }
+}
+@media (min-width: 900px) {
+  .memories-shell .mc-worlds-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .memories-shell .mc-world-detail-head { grid-template-columns: minmax(0,1.25fr) minmax(280px,.75fr); align-items: center; gap: 24px; }
+  .memories-shell .mc-items-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 }

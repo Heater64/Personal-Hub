@@ -14,7 +14,8 @@ import '../styles/ubicacion.css';
 import { icon } from '../components/ui.js';
 import { getUserPref } from '../utils/userStorage.js';
 import { userStore } from '../stores/user.store.js';
-import { isStale, timeAgo } from '../services/device.service.js';
+import { timeAgo } from '../services/device.service.js';
+import { locationRefreshMessage } from '../services/location-refresh.js';
 import {
   startLocationSharing,
   stopLocationSharing,
@@ -24,6 +25,8 @@ import {
   refreshBothLocations,
   publishSharingState,
   formatDistance,
+  distanceKm,
+  isFresh,
   togetherInfo,
   TOGETHER_M,
 } from '../services/location.service.js';
@@ -122,7 +125,7 @@ export function UbicacionPage(router) {
         void publishSharingState(false);
         updateStatusText();
       } else {
-        void publishSharingState(true).then(() => refreshBothLocations(undefined, { forcePartner: true }));
+        void publishSharingState(true).then(() => refreshBothLocations(undefined, { forcePartner: true, promptOwn: true }));
       }
       render();
     },
@@ -137,13 +140,17 @@ export function UbicacionPage(router) {
   let perfilSolicitado = null;
   let identidad = null;
   let ultimoModelo = null;
+  let disposed = false;
+  let refreshMessage = '';
+  let statusTimer = null;
 
   const updateStatusText = () => {
+    if (refreshMessage) { statusEl.textContent = refreshMessage; return; }
     const partner = model.partner;
     if (!loaded) { statusEl.textContent = 'Actualizando…'; return; }
     if (!partner) { statusEl.textContent = sharing ? 'Esperando su ubicación' : 'No compartes tu ubicación'; return; }
     if (partner.sharing === false) { statusEl.textContent = 'No comparte su ubicación'; return; }
-    const stale = isStale(partner.at);
+    const stale = !isFresh(partner.at);
     statusEl.textContent = stale
       ? `Última posición ${timeAgo(partner.at) || 'desconocida'}`
       : 'Al día';
@@ -153,7 +160,9 @@ export function UbicacionPage(router) {
     const partner = model.partner;
     const mine = sharing ? model.me : null;
     const near = togetherInfo(mine, partner);
-    const stale = !!partner && isStale(partner.at);
+    const stale = !!partner && !isFresh(partner.at);
+    const ownStale = !!mine && !isFresh(mine.at);
+    distanceValue.classList.remove('is-together');
 
     if (partner?.sharing === false) {
       distanceValue.textContent = '—';
@@ -167,7 +176,7 @@ export function UbicacionPage(router) {
       distanceNote.hidden = true;
       return;
     }
-    if (near?.together) {
+    if (near?.together && !stale && !ownStale) {
       distanceValue.textContent = 'Juntos';
       distanceValue.classList.add('is-together');
       distanceLabel.textContent = `a menos de ${TOGETHER_M} m`;
@@ -176,8 +185,9 @@ export function UbicacionPage(router) {
       distanceValue.textContent = Number.isFinite(model.km) ? formatDistance(model.km) : '—';
       distanceLabel.textContent = 'de distancia';
     }
-    distanceNote.hidden = !stale;
-    distanceNote.textContent = stale ? `Última distancia registrada · ${timeAgo(partner.at)}` : '';
+    distanceNote.hidden = !stale && !ownStale;
+    distanceNote.textContent = stale || ownStale
+      ? `Última distancia registrada · ${timeAgo(stale ? partner.at : mine.at)}` : '';
   };
 
   const renderDevices = () => {
@@ -213,7 +223,9 @@ export function UbicacionPage(router) {
   };
 
   const pintar = next => {
+    if (disposed) return;
     model = { ...model, ...next };
+    model.km = sharing && model.partner?.sharing !== false ? distanceKm(model.me, model.partner) : null;
     loaded = true;
     render();
   };
@@ -259,27 +271,27 @@ export function UbicacionPage(router) {
   refreshButton.addEventListener('click', async () => {
     refreshButton.disabled = true;
     refreshButton.classList.add('is-busy');
-    statusEl.textContent = 'Leyendo tu ubicación…';
+    clearTimeout(statusTimer);
+    refreshMessage = 'Leyendo tu ubicación…';
+    updateStatusText();
     try {
-      const result = await refreshBothLocations(undefined, { forcePartner: true });
-      if (result.requested) {
-        statusEl.textContent = result.ownUpdated
-          ? 'Pedido a su móvil. Tu posición ya está actualizada.'
-          : 'Pedido a su móvil. Revisa tu permiso de ubicación.';
-      } else if (result.ok) {
-        statusEl.textContent = 'Tu ubicación está actualizada.';
-      } else if (result.reason === 'denied') {
-        statusEl.textContent = 'Activa el permiso de ubicación para compartir.';
-      } else if (result.requestError) {
-        statusEl.textContent = 'Tu posición se actualizó, pero no se pudo pedir la suya.';
-      } else {
-        statusEl.textContent = 'No se pudo actualizar. Comprueba la conexión.';
-      }
+      const result = await refreshBothLocations(undefined, { forcePartner: true, promptOwn: true });
+      if (disposed) return;
+      refreshMessage = locationRefreshMessage(result);
       if (result.location) pintar({ me: { ...(model.me || {}), ...result.location } });
+      updateStatusText();
+    } catch {
+      if (!disposed) {
+        refreshMessage = 'No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.';
+        updateStatusText();
+      }
     } finally {
       refreshButton.disabled = false;
       refreshButton.classList.remove('is-busy');
-      setTimeout(updateStatusText, 4000);
+      if (!disposed) statusTimer = setTimeout(() => {
+        refreshMessage = '';
+        updateStatusText();
+      }, 6000);
     }
   });
 
@@ -341,13 +353,15 @@ export function UbicacionPage(router) {
         if (perfilSolicitado === pedirPerfil) perfilSolicitado = null;
       });
     }
-  });
+  }, { intervalMs: 10000 });
 
   // Al entrar directamente en «Dónde estáis», pide una posición fresca a los
   // dos móviles. La tarjeta de Inicio ya hace esta petición al abrirse.
   void refreshBothLocations();
 
   page.cleanup = () => {
+    disposed = true;
+    clearTimeout(statusTimer);
     parar?.();
     stopLocationSharing();
     offCards?.();

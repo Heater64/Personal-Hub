@@ -109,7 +109,7 @@ body.lightbox-open { overflow: hidden; }
   background: transparent;
   color: var(--theme-text-secondary);
   cursor: pointer;
-  transition: all var(--dur-fast);
+  transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
 
 .ml-topbar-btn:hover {
@@ -142,7 +142,7 @@ body.lightbox-open { overflow: hidden; }
   background: rgba(10, 10, 12, 0.6);
   color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
-  transition: all var(--dur-smooth);
+  transition: background-color var(--dur-smooth), border-color var(--dur-smooth), color var(--dur-smooth), transform var(--dur-smooth), box-shadow var(--dur-smooth);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -208,12 +208,12 @@ body.lightbox-open { overflow: hidden; }
 .ml-zoom-btn,
 .ml-rotate-btn {
   display: flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; border-radius: var(--r-sm);
+  width: 44px; height: 44px; border-radius: var(--r-sm);
   border: none;
   background: transparent;
   color: rgba(255, 255, 255, 0.8);
   cursor: pointer; font-size: 1.15rem; font-weight: 500; line-height: 1;
-  transition: all var(--dur-fast);
+  transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
 }
 
 .ml-zoom-btn:hover,
@@ -324,7 +324,12 @@ body.lightbox-open { overflow: hidden; }
   border: 2px solid rgba(255, 255, 255, 0.06);
   overflow: hidden; cursor: pointer; padding: 0;
   background: rgba(255, 255, 255, 0.03);
-  transition: all var(--dur-fast);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast), transform var(--dur-fast);
+}
+
+.media-lightbox :is(button, .ml-thumb):focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 3px;
 }
 
 .ml-thumb img {
@@ -389,7 +394,7 @@ body.lightbox-open { overflow: hidden; }
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: rgba(255, 255, 255, 0.9);
-  cursor: pointer; transition: all var(--dur-fast);
+  cursor: pointer; transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast);
   flex-shrink: 0; padding: 0;
 }
 
@@ -448,7 +453,7 @@ body.lightbox-open { overflow: hidden; }
   .ml-topbar { margin-top: max(var(--sp-8), env(safe-area-inset-top, 0px)); }
   .ml-stage { overflow: hidden; }
   .ml-content { padding: 0 44px; }
-  .ml-nav { width: 42px; height: 42px; }
+  .ml-nav { width: 44px; height: 44px; }
   .ml-prev { left: 4px; }
   .ml-next { right: 4px; }
   .ml-media { max-height: min(68dvh, calc(100dvh - 176px)); }
@@ -457,9 +462,9 @@ body.lightbox-open { overflow: hidden; }
   .ml-bottombar { max-width: 100%; padding: var(--sp-8) var(--sp-12) max(var(--sp-8), env(safe-area-inset-bottom, 0px)); }
   .ml-caption { max-width: 100%; }
   .ml-topbar { margin: var(--sp-8); padding: var(--sp-4); }
-  .ml-topbar-btn { width: 40px; height: 40px; }
+  .ml-topbar-btn { width: 44px; height: 44px; }
   .ml-img-controls { bottom: var(--sp-12); right: var(--sp-8); }
-  .ml-zoom-btn, .ml-rotate-btn { width: 40px; height: 40px; }
+  .ml-zoom-btn, .ml-rotate-btn { width: 44px; height: 44px; }
   .ml-video-play-overlay { width: 64px; height: 64px; }
   .ml-thumb { width: 48px; height: 48px; }
   .ml-video-controls { padding: var(--sp-12) var(--sp-12) var(--sp-12); gap: var(--sp-6); }
@@ -479,3 +484,7 @@ body.lightbox-open { overflow: hidden; }
   .media-lightbox:fullscreen .ml-nav,
   .media-lightbox:-webkit-full-screen .ml-nav { width: 44px; height: 44px; }
 }
+.ml-item-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 8px 0; }
+.ml-item-actions[hidden] { display: none; }
+.ml-item-action { min-height: 44px; padding: 0 14px; border: 1px solid var(--border-soft); border-radius: 10px; color: var(--text); background: var(--surface-2); font: inherit; cursor: pointer; }
+.ml-item-action.is-danger { color: var(--red, #e57373); }

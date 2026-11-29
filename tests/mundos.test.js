@@ -61,7 +61,7 @@ test('los siete mundos de la misión existen y van en orden', () => {
 });
 
 test('cada tarjeta de Rincón tiene su mundo', () => {
-  assert.ok(idsRincon.length >= 6, `se esperaban al menos 6 tarjetas, hay ${idsRincon.length}`);
+  assert.ok(idsRincon.length >= 5, `se esperaban al menos 5 tarjetas, hay ${idsRincon.length}`);
   for (const id of idsRincon) {
     assert.ok(mundoDe(id), `la tarjeta ${id} de Rincón no tiene mundo asignado`);
   }
@@ -119,10 +119,12 @@ test('agrupar tolera listas raras sin romper', () => {
   assert.deepEqual(grupos[0].items, [{ id: 'juegos' }]);
 });
 
-test('Rincón pinta los mundos con la etiqueta compartida', () => {
-  assert.match(landingSrc, /agruparPorMundo\(/, 'Rincón debe usar la agrupación compartida');
-  assert.match(landingSrc, /class="mundo"/, 'Rincón necesita el contenedor de mundo');
-  assert.match(landingSrc, /class="mundo-title"/, 'Rincón necesita el título de mundo');
+test('Rincón organiza sus accesos en tres categorías editoriales', () => {
+  assert.match(landingSrc, /id="rinconMemoriesTitle">Recuerdos</);
+  assert.match(landingSrc, /id="rinconEntertainmentTitle">Entretenimiento</);
+  assert.match(landingSrc, /id="rinconCreativityTitle">Creatividad</);
+  assert.match(landingSrc, /renderSectionCard\(section\('ositos'\)[\s\S]*?'horizontal'\)/,
+    'OsitosWorld conserva su tarjeta en Creatividad');
 });
 
 test('Sentimientos es una lista plana de accesos, sin etiquetas de mundo', () => {

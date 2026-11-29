@@ -12,7 +12,7 @@ import { todayISO } from '../../utils/format.js';
 import { userStore } from '../../stores/user.store.js';
 import { ICON_SVGS } from './icons.js';
 import { state } from './state.js';
-import { MONTHS as AUDIO_MONTHS } from './curiosities.data.js';
+const AUDIO_MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 import { mediaUrl, prepareMedia } from '../../services/media.service.js';
 
 /* ==========================================
@@ -314,43 +314,34 @@ export function createAudiosView(ctx) {
   
   /** HTML de la pestaña Audios (vista de meses). Vive dentro de #galeriaMemesContent. */
   function renderAudiosTabContent() {
+    const iso = todayISO();
+    const [todayYear, todayMonth, todayDay] = iso.split('-').map(Number);
+    let capsuleYear = todayYear;
+    let capsuleMonth = todayMonth;
+    if (todayDay > 3) {
+      capsuleMonth += 1;
+      if (capsuleMonth > 12) { capsuleMonth = 1; capsuleYear += 1; }
+    }
+    const daysToCapsule = Math.round((Date.UTC(capsuleYear, capsuleMonth - 1, 3) - Date.UTC(todayYear, todayMonth - 1, todayDay)) / 86400000);
+    const capsuleDate = `3 de ${(AUDIO_MONTHS[capsuleMonth - 1] || '').toLowerCase()}`;
+    const total = (state.audios || []).length;
     if (state.audiosError) {
-      return `<div class="audios-page"><h2 class="section-title">Nuestra cápsula</h2><div class="audios-empty audios-empty--error" role="alert"><p>${escapeHtml(state.audiosError)}</p><button type="button" class="btn btn--sm" id="audiosRetryBtn">Reintentar</button></div></div>`;
+      return `<div class="audios-page"><header class="audio-page-head"><h2>Nuestra cápsula</h2><p>Nuestra historia, contada con nuestra voz.</p></header><div class="audios-empty audios-empty--error" role="alert"><p>${escapeHtml(state.audiosError)}</p><button type="button" class="btn btn--sm" id="audiosRetryBtn">Reintentar</button></div></div>`;
     }
     if (state.audiosView === 'detail' && state.audiosMonth) {
       return renderAudioDetailContent(state.audiosMonth.year, state.audiosMonth.month);
     }
-  
-    // Primera visita: esqueleto en vez de un vacío que parece roto.
-    if (!state.audiosLoaded) {
-      return `
-        <div class="audios-page">
-          <h2 class="section-title">Nuestra cápsula</h2>
-          <div class="audios-month-grid">
-            ${Array.from({ length: 6 }, () => '<div class="audios-month audios-month--skeleton" aria-hidden="true"></div>').join('')}
-          </div>
-        </div>`;
-    }
-
     const { years, yearMonths, curYear, curMonth } = audioMonthRange();
     const map = audiosByMonth();
-    const total = state.audios.length;
-  
-    // Un bloque por año, con sus meses en estado (disponible / vacío / futuro)
-    const yearBlocks = years.map(y => {
-      const months = (yearMonths[y] || []).map(m => {
+    const yearBlocks = state.audiosLoaded ? years.map(y => {
+      const months = (yearMonths[y] || []).toSorted((a, b) => b - a).map(m => {
         const name = AUDIO_MONTHS[m - 1] || 'Mes';
         const list = map[`${y}-${m}`] || [];
         const st = audioMonthState(y, m, curYear, curMonth, list.length > 0);
         return renderAudioMonthCard(y, m, name, st, list);
       }).join('');
-      return `
-        <section class="audios-year" aria-label="${y}">
-          <h3 class="audios-year-title">${y}</h3>
-          <div class="audios-month-grid">${months}</div>
-        </section>
-      `;
-    }).join('');
+      return `<section class="audio-timeline-year" aria-label="${y}"><h4>${y}</h4><div class="audio-timeline-list">${months}</div></section>`;
+    }).join('') : `<div class="audio-timeline-loading" aria-busy="true" aria-label="Cargando audios">${Array.from({ length: 4 }, () => '<div aria-hidden="true"></div>').join('')}</div>`;
   
     // Selector de mes para subir (solo admin): los meses del archivo hasta el mes
     // actual. El mes actual aparece primero y preseleccionado; el resto, del más
@@ -373,59 +364,55 @@ export function createAudiosView(ctx) {
       return `<option value="${y}-${m}"${selected}>${AUDIO_MONTHS[m - 1]} ${y}</option>`;
     });
   
-    return `
-      <div class="audios-page">
-        ${total > 0 ? `<h2 class="section-title">Nuestra cápsula
-          <span class="text-3" style="text-transform:none;letter-spacing:0">${total} audio${total === 1 ? '' : 's'}</span>
-        </h2>` : ''}
-  
+    return `<div class="audios-page">
+      <header class="audio-page-head"><div><h2>Nuestra cápsula</h2><p>Nuestra historia, contada con nuestra voz.</p></div>${state.audiosLoaded ? `<span class="audio-total">${total} ${total === 1 ? 'audio' : 'audios'}</span>` : ''}</header>
+      <section class="audio-next-capsule" aria-labelledby="audioNextTitle">
+        <div class="audio-capsule-label"><span>${ICON_SVGS.mic}</span><span>El día 3</span></div>
+        <div class="audio-capsule-copy"><p>La próxima cápsula</p><h3 id="audioNextTitle">${capsuleDate}</h3><span>${daysToCapsule === 0 ? 'Hoy guardamos una nueva voz.' : `Dentro de ${daysToCapsule} ${daysToCapsule === 1 ? 'día' : 'días'}`}</span><small>Un recuerdo para nuestro futuro.</small></div>
+        <div class="audio-wave" aria-hidden="true">${[12, 22, 32, 17, 39, 27, 15, 35, 24, 42, 19, 30, 14, 38, 26, 17, 34, 21, 12, 29, 39, 18, 27, 15].map(h => `<i style="--wave-height:${h}px"></i>`).join('')}</div>
+        <small class="audio-wave-note">Onda decorativa</small>
+      </section>
+      <section class="audio-history" aria-labelledby="audioHistoryTitle">
+        <header class="gallery-albums-head"><h3 id="audioHistoryTitle">Nuestros audios</h3>${state.audiosLoaded ? `<span>${total} ${total === 1 ? 'recuerdo sonoro' : 'recuerdos sonoros'}</span>` : ''}</header>
         ${yearBlocks || '<div class="audios-empty"><p>Aquí guardaremos los audios que grabemos juntos cada día 3.</p></div>'}
-  
-        ${isAdmin ? `
-          <div class="audios-upload">
-            <div class="audios-upload-head">
-              <button type="button" class="btn btn--sm" id="audiosUploadBtn">＋ Subir audio</button>
-              <label class="audios-upload-month">
-                Mes
-                <select class="input" id="audiosUploadMonth">${uploadOptions.join('')}</select>
-              </label>
-            </div>
-            <p class="audios-upload-hint">Sube el audio grabado el día 3. Puedes añadir varios audios al mismo mes (voz de Darwin, voz de ella…). Se guarda en la web para todos.</p>
+      </section>
+      ${isAdmin ? `<button type="button" class="audio-add-recording" id="audiosOpenUploadBtn">${ICON_SVGS.mic}<span>Añadir grabación</span></button>
+        <div class="audio-upload-overlay" id="audiosUploadSheet" hidden role="dialog" aria-modal="true" aria-labelledby="audiosUploadTitle">
+          <section class="audio-upload-sheet"><header><div><h3 id="audiosUploadTitle">Añadir grabación</h3><p>Guarda una voz en vuestra cápsula del tiempo.</p></div><button type="button" class="audio-sheet-close" data-audios-upload-close aria-label="Cerrar">×</button></header>
+            <label class="audios-upload-month"><span>Mes del recuerdo</span><select class="input" id="audiosUploadMonth">${uploadOptions.join('')}</select></label>
             <input type="file" id="audiosFileInput" accept="audio/*" multiple hidden>
+            <button type="button" class="audio-file-picker" id="audiosUploadBtn">${ICON_SVGS.mic}<span>Elegir archivo de audio</span></button>
+            <p class="audios-upload-hint">Puedes añadir varias grabaciones al mismo mes. Se guardarán para los dos.</p>
             <div id="audiosUploadStatus" class="audios-upload-status" aria-live="polite"></div>
-          </div>
-        ` : ''}
-      </div>
-    `;
+            <button type="button" class="audio-sheet-cancel" data-audios-upload-close>Cancelar</button>
+          </section>
+        </div>` : ''}
+    </div>`;
   }
   
   function renderAudioMonthCard(y, m, name, st, list) {
     if (st === 'available') {
       const count = list.length;
-      const first = list[0];
       return `
-        <button class="audios-month audios-month--available" data-audio-month="${y}-${m}" aria-label="Escuchar audio de ${name} ${y}">
-          <span class="audios-month-icon">${ICON_SVGS['mic']}</span>
-          <span class="audios-month-name">${name} ${y}</span>
-          <span class="audios-month-meta">${count === 1 ? '🎙️ Audio del día 3' : `${count} audios del día 3`}</span>
-          <span class="audios-month-action">${ICON_SVGS['play']} Escuchar</span>
+        <button class="audio-timeline-entry has-audio" data-audio-month="${y}-${m}" aria-label="Escuchar ${count} ${count === 1 ? 'grabación' : 'grabaciones'} de ${name} ${y}">
+          <span class="audio-timeline-dot" aria-hidden="true">${ICON_SVGS['mic']}</span>
+          <span class="audio-timeline-copy"><strong>${name}</strong><small>${count} ${count === 1 ? 'grabación' : 'grabaciones'}</small></span>
+          <span class="audio-timeline-play" aria-hidden="true">${ICON_SVGS['play']}</span>
         </button>
       `;
     }
     if (st === 'future') {
       return `
-        <div class="audios-month audios-month--future" aria-label="${name} ${y} · futuro">
-          <span class="audios-month-icon">${ICON_SVGS['lock']}</span>
-          <span class="audios-month-name">${name} ${y}</span>
-          <span class="audios-month-meta">Disponible el día 3</span>
+        <div class="audio-timeline-entry is-future" aria-label="${name} ${y} · disponible el día 3">
+          <span class="audio-timeline-dot" aria-hidden="true"></span>
+          <span class="audio-timeline-copy"><strong>${name}</strong><small>Disponible el día 3</small></span>
         </div>
       `;
     }
     return `
-      <div class="audios-month audios-month--empty" aria-label="${name} ${y} · sin audio">
-        <span class="audios-month-icon">—</span>
-        <span class="audios-month-name">${name} ${y}</span>
-        <span class="audios-month-meta">Sin audio</span>
+      <div class="audio-timeline-entry is-empty" aria-label="${name} ${y} · sin grabación">
+        <span class="audio-timeline-dot" aria-hidden="true"></span>
+        <span class="audio-timeline-copy"><strong>${name}</strong><small>Sin grabación</small></span>
       </div>
     `;
   }
@@ -532,6 +519,16 @@ export function createAudiosView(ctx) {
         bindAudiosEvents(container);
       });
     });
+
+    const uploadSheet = container.querySelector('#audiosUploadSheet');
+    const closeUploadSheet = () => { if (uploadSheet) uploadSheet.hidden = true; };
+    container.querySelector('#audiosOpenUploadBtn')?.addEventListener('click', () => {
+      if (!uploadSheet) return;
+      uploadSheet.hidden = false;
+      uploadSheet.querySelector('[data-audios-upload-close]')?.focus();
+    });
+    container.querySelectorAll('[data-audios-upload-close]').forEach(button => button.addEventListener('click', closeUploadSheet));
+    uploadSheet?.addEventListener('click', event => { if (event.target === uploadSheet) closeUploadSheet(); });
   
     // Subida de audio (solo admin): Supabase Storage + guardado global para todos
     const uploadBtn = container.querySelector('#audiosUploadBtn');

@@ -55,12 +55,6 @@ function rememberSymptom(text) {
    FORMULARIO DE REGISTRO DIARIO
    ========================================== */
 
-function multiPill(group, id, label, emoji, active) {
-  return `<button type="button" class="cy-pill${active ? ' is-active' : ''}" data-multi="${group}" data-value="${escapeHtml(id)}" aria-pressed="${active ? 'true' : 'false'}">
-    ${emoji ? `<span aria-hidden="true">${emoji}</span>` : ''}${escapeHtml(label)}
-  </button>`;
-}
-
 function singlePill(group, id, label, active) {
   return `<button type="button" class="cy-pill${active ? ' is-active' : ''}" data-single="${group}" data-value="${escapeHtml(id)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
 }
@@ -70,24 +64,24 @@ export function renderLogForm(date, log = null) {
   const sleep = log?.sleep_quality ?? '';
 
   return `
-    <form class="cy-form" novalidate>
+    <form class="cy-form" novalidate data-log-form>
       <input type="hidden" name="log_date" value="${escapeHtml(date)}">
 
       <fieldset class="cy-field">
-        <legend>Flujo</legend>
+        <legend>Flujo menstrual</legend>
         <div class="cy-pills" role="group" aria-label="Intensidad del flujo">
-          ${FLOW_LEVELS.map(level => singlePill('flow', level.id, level.label, log?.flow === level.id)).join('')}
-          <button type="button" class="cy-pill${log?.spotting ? ' is-active' : ''}" data-toggle="spotting" aria-pressed="${log?.spotting ? 'true' : 'false'}">Manchado</button>
+          ${FLOW_LEVELS.map(level => `<button type="button" class="cy-pill cy-flow-option${log?.flow === level.id ? ' is-active' : ''}" data-single="flow" data-value="${level.id}" aria-pressed="${log?.flow === level.id}"><span class="cy-flow-option__icon" aria-hidden="true">${level.id === 'light' ? '◌' : level.id === 'medium' ? '◉' : '●'}</span><span>${escapeHtml(level.label)}</span></button>`).join('')}
+          <button type="button" class="cy-pill cy-flow-option${log?.spotting ? ' is-active' : ''}" data-toggle="spotting" aria-pressed="${log?.spotting ? 'true' : 'false'}"><span class="cy-flow-option__icon" aria-hidden="true">◍</span><span>Manchado</span></button>
         </div>
       </fieldset>
 
       <fieldset class="cy-field">
         <legend>Síntomas</legend>
         <div class="cy-pills" role="group" aria-label="Síntomas" data-symptoms-pills>
-          ${SYMPTOMS.map(item => multiPill('symptoms', item.id, item.label, item.emoji, symptoms.has(item.id))).join('')}
+          ${SYMPTOMS.map(item => `<button type="button" class="cy-pill cy-symptom-option${symptoms.has(item.id) ? ' is-active' : ''}" data-multi="symptoms" data-value="${item.id}" aria-pressed="${symptoms.has(item.id)}"><span class="cy-symptom-option__icon" aria-hidden="true">${item.emoji || '✳️'}</span><span>${escapeHtml(item.label)}</span></button>`).join('')}
           ${customSymptoms()
             .map(text =>
-              multiPill('symptoms', `custom:${text}`, text, '', symptoms.has(`custom:${text}`))
+              `<button type="button" class="cy-pill cy-symptom-option${symptoms.has(`custom:${text}`) ? ' is-active' : ''}" data-multi="symptoms" data-value="${escapeHtml(`custom:${text}`)}" aria-pressed="${symptoms.has(`custom:${text}`)}"><span class="cy-symptom-option__icon" aria-hidden="true">✳️</span><span>${escapeHtml(text)}</span></button>`
             )
             .join('')}
         </div>
@@ -135,8 +129,17 @@ export function renderLogForm(date, log = null) {
 }
 
 export function wireLogForm(form, ctx, { onSaved } = {}) {
+  const markDirty = () => {
+    form.dataset.dirty = 'true';
+    const indicator = form.closest('.cy-log-card')?.querySelector('[data-dirty-indicator]');
+    if (indicator) indicator.hidden = false;
+  };
+  form.addEventListener('input', markDirty);
+  form.addEventListener('change', markDirty);
+
   form.querySelectorAll('[data-single]').forEach(btn => {
     btn.addEventListener('click', () => {
+      markDirty();
       const group = btn.dataset.single;
       const wasActive = btn.getAttribute('aria-pressed') === 'true';
       form.querySelectorAll(`[data-single="${group}"]`).forEach(other => {
@@ -152,6 +155,7 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
 
   const bindMulti = btn => {
     btn.addEventListener('click', () => {
+      markDirty();
       const active = btn.getAttribute('aria-pressed') === 'true';
       btn.classList.toggle('is-active', !active);
       btn.setAttribute('aria-pressed', String(!active));
@@ -176,17 +180,18 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
     if (!pill) {
       pill = document.createElement('button');
       pill.type = 'button';
-      pill.className = 'cy-pill';
+      pill.className = 'cy-pill cy-symptom-option';
       pill.dataset.multi = 'symptoms';
       pill.dataset.value = id;
       pill.setAttribute('aria-pressed', 'false');
-      pill.textContent = text;
+      pill.innerHTML = `<span class="cy-symptom-option__icon" aria-hidden="true">✳️</span><span>${escapeHtml(text)}</span>`;
       pillsRow.append(pill);
       bindMulti(pill);
     }
 
     if (pill.getAttribute('aria-pressed') !== 'true') pill.click();
     rememberSymptom(text);
+    markDirty();
     customInput.value = '';
     customInput.focus();
   };
@@ -203,6 +208,7 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
 
   form.querySelectorAll('[data-toggle]').forEach(btn => {
     btn.addEventListener('click', () => {
+      markDirty();
       const active = btn.getAttribute('aria-pressed') === 'true';
       btn.classList.toggle('is-active', !active);
       btn.setAttribute('aria-pressed', String(!active));
@@ -256,8 +262,13 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
     submit.disabled = true;
     try {
       if (empty) {
-        await cycleService.deleteLog(date);
-        showToast('Día sin registro', 'info');
+        if (findLog(ctx, date)) {
+          showToast('No hay cambios que guardar. El registro sigue intacto.', 'info');
+        } else {
+          showToast('Añade al menos un dato o cierra el registro sin guardar.', 'info');
+        }
+        submit.disabled = false;
+        return;
       } else {
         await cycleService.saveLog(payload);
         showToast('Registro guardado', 'success');

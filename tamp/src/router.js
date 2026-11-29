@@ -5,6 +5,7 @@
    ========================================== */
 
 import { escapeHtml } from './utils/escape.js';
+import { legacyRedirectFor } from './routes.js';
 import {
   cancelRestore,
   flushScroll,
@@ -256,7 +257,7 @@ export class Router {
   }
 
   matchRoute(path) {
-    // Split query string (p. ej. /rincon?tab=curiosidades) — el query
+    // Split query string (p. ej. /rincon?tab=memes) — el query
     // queda disponible en route.query para las páginas que hagan deep-link
     const qIndex = path.indexOf('?');
     const base = qIndex === -1 ? path : path.slice(0, qIndex);
@@ -301,6 +302,12 @@ export class Router {
 
   async _handleRoute() {
     const path = this.getCurrentPath();
+
+    const redirect = legacyRedirectFor(path);
+    if (redirect) {
+      this.replace(redirect);
+      return;
+    }
 
     // Wait for container to be ready (AppShell may not have set it yet)
     if (!this._container || !this._container.parentNode) {

@@ -100,7 +100,6 @@ const sidebarSrc = leer('components/Sidebar.js');
 const searchSrc = leer('components/GlobalSearch.js');
 const calendarioSrc = leer('pages/Calendario.js');
 const sentimientosSrc = leer('pages/Sentimientos.js');
-const curiositiesSrc = leer('pages/rincon/curiosities.js');
 const sectionsSrc = leer('pages/rincon/sections.data.js');
 
 const rutasReales = new Set(ROUTES.filter(r => !r.path.includes(':')).map(r => r.path));
@@ -240,7 +239,6 @@ test('los estados y skeletons están aplicados donde hay carga real', () => {
   assert.match(calendarioSrc, /skeletonHTML\(/, 'el calendario no se queda en blanco mientras carga');
   assert.match(calendarioSrc, /skeletonCardsHTML\(/, 'el regalo destacado también');
   assert.match(sentimientosSrc, /skeletonHTML\(/, 'el historial de ánimos tiene hueco de carga');
-  assert.match(curiositiesSrc, /emptyStateHTML\(/, 'la búsqueda sin resultados usa el vacío compartido');
   assert.match(uiCss, /\.sk-row,/, 'las filas skeleton tienen estilo compartido');
   assert.match(uiCss, /\.sk-card \{/, 'las tarjetas skeleton también');
 });
@@ -284,10 +282,13 @@ test('las pantallas principales usan la cabecera compartida', () => {
     OpenWhen: leer('pages/OpenWhen.js'),
     OsitosWorld: leer('pages/OsitosWorld.js'),
     Razones: leer('pages/Razones.js'),
-    Rincon: leer('pages/Rincon.js'),
-    Curiosidades: curiositiesSrc,
   };
   for (const [nombre, src] of Object.entries(pantallas)) {
+    if (nombre === 'OpenWhen') {
+      assert.match(src, /class="ow-page-head"[\s\S]*?<h1>Open When<\/h1>/,
+        'Open When usa su cabecera editorial propia');
+      continue;
+    }
     assert.match(src, /renderPageHeader\(/, `${nombre} debe usar la cabecera compartida`);
     assert.doesNotMatch(src, /<h1 class="scr-title">/, `${nombre} no debe repetir el marcado a mano`);
   }

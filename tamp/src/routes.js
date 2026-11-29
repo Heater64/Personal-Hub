@@ -102,9 +102,9 @@ export const ROUTES = [
   },
   {
     path: '/galeria',
-    label: 'Galería',
+    label: 'Recuerdos',
     icon: 'image',
-    title: 'Galería · Personal Hub',
+    title: 'Recuerdos · Personal Hub',
     lazy: true,
     section: 'rincon',
     parent: '/rincon',
@@ -142,16 +142,6 @@ export const ROUTES = [
     sidebarGroup: 'galeria',
   },
   {
-    path: '/curiosidades',
-    label: 'Curiosidades',
-    icon: 'compass',
-    title: 'Curiosidades · Personal Hub',
-    lazy: true,
-    section: 'rincon',
-    parent: '/rincon',
-    sidebarGroup: 'curiosidades',
-  },
-  {
     path: '/canciones',
     label: 'Canciones',
     icon: 'music',
@@ -183,17 +173,6 @@ export const ROUTES = [
     mobileRoot: true,
     bottomNav: true,
     sidebar: true,
-    sidebarGroup: 'sentimientos',
-  },
-  {
-    // El calendario mensual del ánimo, aparte del calendario de planes.
-    path: '/sentimientos/historial',
-    label: 'Historial emocional',
-    icon: 'calendar',
-    title: 'Historial emocional · Personal Hub',
-    lazy: true,
-    section: 'sentimientos',
-    parent: '/sentimientos',
     sidebarGroup: 'sentimientos',
   },
   {
@@ -366,9 +345,8 @@ const SIDEBAR_GROUPS = [
     id: 'rincon',
     title: 'Rincón',
     items: [
-      { label: 'Galería y Memes', icon: 'image', href: '/galeria' },
+      { label: 'Recuerdos', icon: 'image', href: '/galeria' },
       { label: 'Audios', icon: 'mic', href: '/audios' },
-      { label: 'Curiosidades', icon: 'compass', href: '/curiosidades' },
       { label: 'Juegos', icon: 'game', href: '/juegos' },
       { label: 'Canciones', icon: 'music', href: '/canciones' },
       { label: 'Those Eyes', icon: 'spark', href: '/thoseeyes' },
@@ -378,21 +356,12 @@ const SIDEBAR_GROUPS = [
   },
   {
     id: 'galeria',
-    title: 'Galería y Memes',
+    title: 'Recuerdos',
     items: [
       { label: 'Galería', icon: 'image', href: '/galeria' },
       { label: 'Memes', icon: 'smile', href: '/memes' },
       { label: 'Audios', icon: 'mic', href: '/audios' },
       { label: 'Minecraft', icon: 'game', href: '/minecraft' },
-    ],
-  },
-  {
-    id: 'curiosidades',
-    title: 'Curiosidades',
-    items: [
-      { label: 'San Juan Pueblo', icon: 'map', href: '/curiosidades?cat=spb' },
-      { label: 'San Petersburgo', icon: 'compass', href: '/curiosidades?cat=sp' },
-      { label: 'Enciclopedia Gatuna', icon: 'paw', href: '/curiosidades?cat=gatos' },
     ],
   },
   {
@@ -437,6 +406,17 @@ export function routeFor(path) {
       return suya.every((seg, i) => seg.startsWith(':') || seg === buscada[i]);
     }) || null
   );
+}
+
+/** Redirecciones sin entrada en el catálogo para enlaces antiguos retirados. */
+export function legacyRedirectFor(path) {
+  const [rawBase, query = ''] = String(path || '').split('?');
+  const base = rawBase.replace(/\/+$/, '') || '/';
+  if (base === '/curiosidades') return '/rincon';
+  if (base === '/rincon' && new URLSearchParams(query).get('tab') === 'curiosidades') return '/rincon';
+  // El calendario del ánimo se integró en Sentimientos: su pantalla ya no existe.
+  if (base === '/sentimientos/historial') return '/sentimientos';
+  return null;
 }
 
 /** Rol de navegación a partir de si la sesión es admin. */

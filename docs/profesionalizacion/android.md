@@ -1,6 +1,6 @@
 # Experiencia Android
 
-**Estado: En progreso (revisión estática); pruebas en dispositivo bloqueadas.**
+**Estado: En progreso; pruebas JVM/Robolectric en host verificadas. Los móviles están desconectados y no se harán pruebas físicas en esta etapa.**
 
 ## Integración existente
 
@@ -11,17 +11,21 @@
 
 ## Estado de comprobación
 
-- `adb devices -l`: sin dispositivos conectados el 2026-11-26.
-- No se instaló ni ejecutó una APK durante esta auditoría.
+- En una inspección anterior, ADB de red mostraba un Redmi Note 9S con Android 12/API 31; la usuaria aclara que los móviles ya no están conectados. Ese dato histórico no se toma como disponibilidad actual.
+- No se actualizó ni abrió una app en dispositivo.
+- `.env` local configura `CAP_SERVER_URL` remoto; no está documentado si apunta a staging o producción. No se instaló ni se lanzó la app: el arranque podría sincronizar datos reales y no hay un entorno aislado confirmado.
+- El 2026-11-29 se generó la APK debug `apks/Tamp1.9-ubicacion.apk` con la corrección de `requestFreshLocation` (versionCode 10, versionName 1.9, firma debug; SHA-256 `cff1d3428b73e00a6377481bad26d94cf0336a404e348545ce9602f356d5d4a3`). No se instaló ni se abrió. `cap sync` copió el build web actual y `./gradlew.bat testDebugUnitTest assembleDebug --offline` terminó con 97/97 pruebas JVM, 0 fallos y 0 errores.
+- ADB es accesible por la ruta del SDK aunque `adb` no está en PATH.
 - No se verificaron teclado, gestos del sistema, insets reales, permisos, FCM, ubicación, widgets o trabajo en segundo plano en equipo físico.
-- La suite automatizada contiene comprobaciones de contrato nativo, que no sustituyen pruebas Android.
+- `android\gradlew.bat testDebugUnitTest --offline` terminó correctamente: 97 pruebas JVM/Robolectric, 0 fallos y 0 errores, incluidas `DeviceStatusServiceLocationTest` (2/2: fix de hace cinco días en API 29 y espera de uno nuevo). El comando compila clases Android y verifica lógica de widgets/servicios en host; no equivale a ejecutar la app en el dispositivo.
+- La suite web también contiene comprobaciones de contrato nativo; ni esas pruebas ni las JVM sustituyen la validación física.
 
-## Próximas comprobaciones
+## Próximas comprobaciones disponibles
 
-1. Dispositivo físico con versión de Android y tipo de navegación documentados.
-2. APK de debug generada desde el estado de trabajo actual; no distribuir ni publicar.
-3. Casos: cold start, minimizar/reabrir, Atrás en root/child/overlay, teclado, orientación, insets, conexión, permisos ya concedidos/denegados y accesibilidad.
-4. Registros nativos con datos privados protegidos; no registrar tokens ni ubicación precisa en informes.
+1. Continuar revisión responsive, navegación y shell nativo mediante navegador y pruebas de host, dejando las comprobaciones físicas pendientes.
+2. La APK de corrección ya está generada en `apks/Tamp1.9-ubicacion.apk`; no instalarla ni abrirla en dispositivo durante esta etapa.
+3. Comportamientos dependientes de Android (cold start, minimizar/reabrir, Atrás del sistema, teclado, orientación, insets, conexión, permisos, ubicación, FCM, widgets y segundo plano) quedan pendientes de un futuro ciclo con dispositivos conectados.
+4. Mantener protegidos los registros nativos; no registrar tokens ni ubicación precisa en informes.
 
 ## Regla de cierre
 

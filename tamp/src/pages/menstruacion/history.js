@@ -47,6 +47,7 @@ export function renderHistory(ctx) {
 
   const logs = ctx.data.logs || [];
   const rows = periods.toReversed();
+  let currentYear = '';
 
   return `
     <section class="cy-section">
@@ -58,6 +59,9 @@ export function renderHistory(ctx) {
       <ul class="cy-history">
         ${rows
           .map(period => {
+            const year = period.start_date.slice(0, 4);
+            const yearHeading = year !== currentYear ? `<li class="cy-history-year">${year}</li>` : '';
+            currentYear = year;
             const duration = periodDurations([period], ctx.today)[0] ?? null;
             const rawCycleLength = nextStart.get(period.start_date)
               ? daysBetween(period.start_date, nextStart.get(period.start_date))
@@ -65,8 +69,10 @@ export function renderHistory(ctx) {
             const cycleLength = rawCycleLength >= 15 && rawCycleLength <= 90 ? rawCycleLength : null;
             const flow = dominantFlow(logs, period);
             const ongoing = !period.end_date;
+            const inconsistent = period.end_date > ctx.today || period.start_date > ctx.today || (rawCycleLength != null && (rawCycleLength < 15 || rawCycleLength > 90));
 
             return `
+            ${yearHeading}
             <li>
               <button type="button" class="cy-history-item${ongoing ? ' is-current' : ''}" data-edit-period="${escapeHtml(period.id || '')}">
                 <span class="cy-history-ic" aria-hidden="true">${ongoing ? '🩸' : '🌸'}</span>
@@ -78,10 +84,10 @@ export function renderHistory(ctx) {
                   <span class="cy-history-line">
                     ${period.end_date ? `hasta ${escapeHtml(fmtDay(period.end_date))}` : 'en curso'}
                     ${duration ? ` · ${duration} día${duration === 1 ? '' : 's'}` : ' · duración por revisar'}
-                    ${ongoing ? badge('En curso', 'log') : ''}
+                    ${ongoing ? badge('En curso', 'log') : inconsistent ? badge('Revisar fechas') : ''}
                   </span>
                   <span class="cy-history-meta">
-                    ${cycleLength ? `Ciclo de ${cycleLength} días` : 'Sin siguiente inicio registrado'}
+                    ${cycleLength ? `Ciclo de ${cycleLength} días` : rawCycleLength != null ? `Duración atípica (${rawCycleLength} días) · revisar` : 'Sin siguiente inicio registrado'}
                     ${flow ? ` · Flujo ${flow.toLowerCase()}` : ''}
                   </span>
                   ${period.notes ? `<span class="cy-history-notes">📝 ${escapeHtml(period.notes)}</span>` : ''}

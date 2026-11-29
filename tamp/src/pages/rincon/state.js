@@ -1,7 +1,7 @@
 /* ==========================================
    Rincón — estado compartido
-   Un solo objeto para las cinco vistas: la landing, la galería, los memes,
-   las curiosidades y los audios se pasan el mismo contexto (carpeta abierta,
+   Un solo objeto para la landing, la galería, los memes y los audios, que
+   comparten contexto (carpeta abierta,
    favoritas, token de render...) en vez de duplicarlo por módulo.
    ========================================== */
 
@@ -12,6 +12,7 @@ export const state = {
   galeriaFolder: Object.keys(GALLERY_FOLDERS || {})[0] || 'Atardeceres',
   galeriaFilter: 'todas',      // todas | favoritas | <carpeta>
   galeriaSort: 'recientes',    // recientes | antiguas
+  galleryAlbumSort: 'habitual', // habitual | nombre
   galeriaUploads: [],          // fotos subidas por el usuario
   galeriaFavs: new Set(),      // URLs favoritas
   galleryToken: 0,             // token de render para batch
@@ -23,10 +24,6 @@ export const state = {
   memeQuery: '',            // búsqueda
   memeFavs: new Set(),      // URLs favoritas de memes
   renderToken: 0,
-  curiosidadTab: 'landing',
-  discoCat: 'todas',           // chip de categoría activo
-  curioFavs: new Set(),        // curiosidades favoritas (user-scoped)
-  curioDetail: null,           // id de la curiosidad abierta en su pestaña detalle
   editMode: false,             // edición de portadas de tarjetas (solo admin)
   covers: {},                  // portadas personalizadas por tarjeta
   audios: [],                  // lista de audios del Rincón (día 3)

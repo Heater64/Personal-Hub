@@ -28,3 +28,26 @@ export async function performLocationRefresh({ updateOwn, requestPartner }) {
     requestError: partnerResult.requestError,
   };
 }
+
+/** El aviso distingue una petición enviada de una ubicación ya recibida. */
+export function locationRefreshMessage(result) {
+  const ownFailure = {
+    denied: 'Activa el permiso de ubicación para compartir.',
+    prompt: 'Activa el permiso de ubicación desde Ajustes.',
+    timeout: 'Tu móvil no obtuvo una posición a tiempo. Vuelve a intentarlo.',
+    'services-disabled': 'Activa la ubicación del dispositivo para actualizar.',
+    'stale-position': 'Tu móvil devolvió una posición antigua. Vuelve a intentarlo.',
+    'sharing-disabled': 'No compartes tu ubicación.',
+  }[result.reason] || 'No se pudo actualizar tu ubicación. Comprueba la conexión.';
+  if (result.requested) {
+    return result.ownUpdated
+      ? 'Pedido a su móvil. Tu posición ya está actualizada.'
+      : `Pedido a su móvil. ${ownFailure}`;
+  }
+  if (result.ownUpdated) {
+    return result.requestError
+      ? 'Tu posición se actualizó, pero no se pudo pedir la suya.'
+      : 'Tu ubicación está actualizada.';
+  }
+  return result.requestError ? `${ownFailure} No se pudo pedir la suya.` : ownFailure;
+}

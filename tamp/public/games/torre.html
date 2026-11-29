@@ -504,6 +504,11 @@
                 padding-left: 8px;
                 padding-right: 8px;
             }
+
+            .game-topbar {
+                margin-left: -8px;
+                margin-right: -8px;
+            }
         }
     </style>
     <link rel="manifest" href="../manifest.json">
@@ -525,10 +530,10 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="480" height="480" tabindex="0" role="application" aria-label="Campo de juego de Equilibra la Torre. Pulsa o toca para colocar el bloque."></canvas>
+            <canvas id="gameCanvas" width="480" height="480" tabindex="0" role="application" aria-label="Campo de juego de Equilibra la Torre. Con el tablero enfocado, Espacio coloca un bloque; P pausa."></canvas>
         </div>
 
-        <p class="controls-hint">🖱️ Haz clic o toca para colocar el bloque · Espacio también coloca</p>
+        <p class="controls-hint">Con el tablero enfocado: Espacio coloca · P pausa · Haz clic o toca para colocar</p>
 
         <div class="actions">
             <button class="btn-primary" id="resetBtn">🔄 Reiniciar</button>
@@ -543,7 +548,7 @@
     <div class="toast" id="toast"></div>
     <div class="combo-display" id="comboDisplay"></div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💥</div>
             <h2 id="msgTitle">¡Torre caída!</h2>
@@ -562,6 +567,7 @@
 
             const canvas = document.getElementById('gameCanvas');
             const ctx = canvas.getContext('2d');
+            const gameSurface = document.querySelector('.game-container');
             const W = canvas.width,
                 H = canvas.height;
 
@@ -944,16 +950,20 @@
                 document.getElementById('msgTitle').textContent = title;
                 document.getElementById('msgText').textContent = text;
                 document.getElementById('msgBtn').textContent = 'Reintentar';
+                gameSurface.inert = true;
                 document.getElementById('gameMessage').classList.add('show');
+                requestAnimationFrame(() => document.getElementById('msgBtn').focus({ preventScroll: true }));
             }
 
             function hideMessage() {
                 document.getElementById('gameMessage').classList.remove('show');
+                gameSurface.inert = false;
             }
 
             document.getElementById('msgBtn').addEventListener('click', () => {
                 hideMessage();
                 resetGame();
+                canvas.focus({ preventScroll: true });
             });
 
             // --- Toast ---
@@ -967,6 +977,7 @@
 
             // --- Reset ---
             function resetGame() {
+                gameSurface.inert = false;
                 blocks = [];
                 particles = [];
                 score = 0;
@@ -1014,14 +1025,17 @@
 
             // Tecla espacio para colocar
             document.addEventListener('keydown', (e) => {
+                if (document.activeElement !== canvas) return;
                 if (e.key === ' ' || e.key === 'Space') {
-                    e.preventDefault();
-                    if (gameRunning && !paused) {
-                        placeBlock(e);
+                    if (!e.repeat) {
+                        e.preventDefault();
+                        if (gameRunning && !paused) {
+                            placeBlock(e);
+                        }
                     }
                 }
                 if (e.key === 'p' || e.key === 'P') {
-                    togglePause();
+                    if (!e.repeat) togglePause();
                 }
             });
 
@@ -1030,7 +1044,10 @@
                 // No hacemos nada, pero podría usarse para controlar la dirección
             });
 
-            resetBtn.addEventListener('click', resetGame);
+            resetBtn.addEventListener('click', () => {
+                resetGame();
+                canvas.focus({ preventScroll: true });
+            });
             pauseBtn.addEventListener('click', togglePause);
 
             // Pausa automática

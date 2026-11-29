@@ -446,7 +446,7 @@
 .admin-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
 /* Ghost button — flexible for icon-only & icon+text */
 .admin-btn-ghost {
-  min-width: 38px; height: 38px; padding: 0 10px;
+  min-width: 44px; height: 44px; padding: 0 10px;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border-radius: var(--r-sm);
   background: transparent; border: none;
@@ -789,7 +789,7 @@
   min-width: 140px; text-align: center;
 }
 .moods-nav-btn {
-  width: 36px; height: 36px;
+  width: 44px; height: 44px;
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%;
   background: var(--theme-surface);
@@ -1931,7 +1931,7 @@
   min-width: 130px;
   text-align: center;
 }
-.admin-cal-nav .admin-btn-sm { min-width: 34px; }
+.admin-cal-nav .admin-btn-sm { min-width: 44px; min-height: 44px; }
 /* Cabecera de días de la semana (lunes primero, como la app). */
 .admin-cal-week {
   display: grid;
@@ -2164,6 +2164,7 @@
 
 /* ---- Gráfico de actividad (área) ---- */
 .dash-range-select {
+  min-height: 44px;
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--theme-divider);
@@ -2345,6 +2346,7 @@
 .admin-activity-time { font-size: var(--fs-xs, 11px); color: var(--theme-text-tertiary); white-space: nowrap; }
 .dash-more-btn {
   display: block;
+  min-height: 44px;
   margin: 14px auto 0;
   padding: 8px 18px;
   border-radius: 999px;
@@ -2424,6 +2426,7 @@
   border: 1px solid var(--theme-divider);
 }
 .dash-chart-toggle {
+  min-height: 44px;
   padding: 5px 12px;
   border: none;
   border-radius: 999px;
@@ -2442,6 +2445,7 @@
 }
 .dash-panel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dash-link {
+  min-height: 44px;
   border: none;
   background: transparent;
   padding: 4px 8px;
@@ -2932,7 +2936,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 8px 13px;
   border: 1px solid transparent;
   border-radius: var(--r-full);
@@ -2960,7 +2964,7 @@
 @media (max-width: 480px) {
   .admin-section-nav { top: 42px; margin: 0 -4px 16px; padding: 7px 4px; }
   .admin-section-nav__track { gap: 4px; }
-  .admin-section-tab { min-height: 36px; padding: 8px 11px; font-size: var(--fs-xs); gap: 6px; }
+  .admin-section-tab { min-height: 44px; padding: 8px 11px; font-size: var(--fs-xs); gap: 6px; }
   .admin-section-tab svg { width: 15px; height: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {

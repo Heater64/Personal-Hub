@@ -1,14 +1,13 @@
 /* ==========================================
-   SENTIMIENTOS — el ánimo de hoy, la semana y los accesos
+   SENTIMIENTOS — el ánimo de hoy, el mes y los accesos
 
-   Dos pantallas comparten este módulo y la misma fuente de datos:
+   Una sola pantalla reúne la misma fuente de datos:
 
-   · Sentimientos: cabecera, registro del ánimo de hoy, cifras plegadas,
-     tarjeta compacta «Nuestro ánimo» (últimos siete días, Peluche o
-     Princesa) y los accesos con sus ilustraciones SVG.
-   · Historial emocional: el calendario mensual completo, con selector de
-     persona, navegación de meses, leyenda y detalle del día. Vive aparte
-     del calendario de planes, fechas y regalos.
+   · Sentimientos: cabecera, registro del ánimo de hoy, tarjeta «Nuestro
+     ánimo» con el calendario del mes (Peluche o Princesa, navegación de
+     meses, leyenda y detalle del día) y los accesos con sus ilustraciones
+     SVG. Es el mismo calendario que tenía la antigua pantalla de historial,
+     ahora integrado aquí; sigue aparte del calendario de planes y regalos.
 
    Cada registro guarda una sola emoción o varias. Los atajos van en la
    rejilla y el resto (más la que ella escriba) en el desplegable «Otras».
@@ -21,7 +20,7 @@ import { moodStore } from '../stores/mood.store.js';
 import { userStore } from '../stores/user.store.js';
 import { renderPageHeader } from '../components/PageHeader.js';
 import { skeletonHTML } from '../components/states.js';
-import { bestStreak, lastNDays } from '../utils/pro-insights.js';
+import { bestStreak } from '../utils/pro-insights.js';
 import { saveStreakWidget } from '../services/widgets.service.js';
 import { icon, toast, openSheet } from '../components/ui.js';
 import { escapeHtml } from '../utils/escape.js';
@@ -98,11 +97,8 @@ const HIST_MONTHS = [
   'Noviembre',
   'Diciembre',
 ];
-const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 // La semana empieza en lunes (como el resto de calendarios de la app)
 const HIST_WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-// Inicial del día de la semana con getDay() (domingo = 0).
-const WEEKDAY_INITIALS = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
 
 const pad2 = n => String(n).padStart(2, '0');
 
@@ -187,11 +183,11 @@ async function fetchHistory(state, ownerId, selfId) {
   return true;
 }
 
-/** Cifras del historial: los mismos cálculos para la tarjeta y el historial. */
+/**
+ * Racha actual del historial. Ya no alimenta ninguna cifra en pantalla: la
+ * usa el widget de días de la APK, que sigue igual.
+ */
 function computeStats(historyMap) {
-  const dates = Object.keys(historyMap);
-  const thisMonth = todayISO().slice(0, 7);
-
   // Racha: cuenta desde hoy y, si hoy todavía no hay estado, sigue desde
   // ayer (si no, saltaría a 0 cada mañana hasta que se marcara el día).
   let streak = 0;
@@ -201,33 +197,13 @@ function computeStats(historyMap) {
     streak++;
     cursor.setDate(cursor.getDate() - 1);
   }
-
-  // Cada emoción marcada cuenta: un día con «Triste + Cansada» suma uno a
-  // cada una, no uno a un estado combinado que no existe en el catálogo.
-  const counts = {};
-  dates.forEach(date => {
-    const ids = moodStore.resolveMood(historyMap[date])?.ids || [];
-    ids.forEach(id => {
-      counts[id] = (counts[id] || 0) + 1;
-    });
-  });
-  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-
-  return {
-    totalDays: dates.length,
-    daysThisMonth: dates.filter(date => date.startsWith(thisMonth)).length,
-    streak,
-    // «Mejor racha» y la tira de la quincena: mismo historial, otra lectura.
-    best: bestStreak(historyMap),
-    recent: lastNDays(historyMap, 14, todayISO()),
-    mostCommon: top ? moodStore.resolveMood({ mood: top[0] }) : null,
-  };
+  return { streak, best: bestStreak(historyMap) };
 }
 
 /**
  * Calendario de un mes, con sus emociones resueltas desde la fila guardada
  * (no desde el catálogo actual). Devuelve el marcado, la leyenda y el número
- * de días con registro para que cada pantalla decida qué enseñar.
+ * de días con registro.
  */
 function monthCalendar(state, month) {
   const { historyMap } = state;
@@ -266,7 +242,6 @@ function monthCalendar(state, month) {
   }
 
   return {
-    label: `${HIST_MONTHS[monthIndex - 1]} ${year}`,
     count: monthEntries.length,
     legend: [...present.values()],
     html: `
@@ -349,7 +324,9 @@ export function SentimientosPage(router) {
   const quickIds = new Set(quickMoods.map(m => m.id));
 
   let todayMood = moodStore.getTodayMood();
-  let selection = todayMood ? todayMood.items.map(item => ({ ...item })) : [];
+  // Lo ya guardado se muestra debajo y en el calendario; el siguiente
+  // registro empieza con un borrador vacío, incluso al volver a la pantalla.
+  let selection = [];
 
   const selfUser = userStore.getUser();
   const selfId = selfUser?.id || null;
@@ -358,7 +335,10 @@ export function SentimientosPage(router) {
   let partnerId = null;
   // idle → loading → ready | error. Desde «error», tocar el botón reintenta.
   let partnerStatus = 'idle';
-  let weekPerson = 'self';
+  // Mes visible del calendario: arranca en el actual y se conserva al cambiar
+  // de persona.
+  let month = new Date();
+  let monthPerson = 'self';
 
   const selfHistory = createHistoryState(todayMood);
   const partnerHistory = createHistoryState(null);
@@ -429,29 +409,25 @@ export function SentimientosPage(router) {
       </p>
     </section>
 
-    <button type="button" class="sent-stats-toggle" id="sentStatsToggle" aria-expanded="false" aria-controls="sentStats">
-      <span class="sent-stats-toggle-text">Más información</span>
-      <span class="sent-stats-toggle-chev" aria-hidden="true">${icon('chev', 16)}</span>
-    </button>
-    <div class="sent-stats" id="sentStats" hidden></div>
-
-    <!-- ===== NUESTRO ÁNIMO · últimos siete días ===== -->
-    <section class="card sent-week" aria-labelledby="sentWeekTitle">
-      <div class="sent-week-head">
-        <div class="sent-week-copy">
-          <h2 class="sent-week-title" id="sentWeekTitle">Nuestro ánimo</h2>
-          <p class="sent-week-sub" id="sentWeekSub">Últimos siete días</p>
+    <!-- ===== NUESTRO ÁNIMO · calendario del mes ===== -->
+    <section class="card sent-month" aria-labelledby="sentMonthTitle">
+      <div class="sent-month-head">
+        <div>
+          <h2 class="sent-month-title" id="sentMonthTitle">Nuestro ánimo</h2>
+          <p class="sent-month-sub" id="sentMonthSub"></p>
         </div>
-        <div class="sent-week-people" role="group" aria-label="Ver el ánimo de">
-          <button type="button" class="sent-week-person is-active" data-week-person="self" aria-pressed="true">${selfLabel}</button>
-          <button type="button" class="sent-week-person" data-week-person="partner" aria-pressed="false">${partnerLabel}</button>
+        <div class="sent-month-people" role="group" aria-label="Ver el ánimo de">
+          <button type="button" class="sent-month-person is-active" data-month-person="self" aria-pressed="true">${selfLabel}</button>
+          <button type="button" class="sent-month-person" data-month-person="partner" aria-pressed="false">${partnerLabel}</button>
         </div>
       </div>
-      <ul class="sent-week-days" id="sentWeekDays"></ul>
-      <button type="button" class="sent-week-link" data-href="/sentimientos/historial">
-        <span class="sent-week-link-text">Historial emocional completo</span>
-        <span class="sent-week-link-chev" aria-hidden="true">${icon('chev', 16)}</span>
-      </button>
+      <div class="sent-month-nav">
+        <button type="button" class="icon-btn" id="sentMonthPrev" aria-label="Mes anterior">${icon('back', 18)}</button>
+        <span class="sent-month-label" id="sentMonthLabel"></span>
+        <button type="button" class="icon-btn" id="sentMonthNext" aria-label="Mes siguiente">${icon('chev', 18)}</button>
+      </div>
+      <div id="sentMonthCal"></div>
+      <div class="sent-month-legend" id="sentMonthLegend"></div>
     </section>
 
     <!-- ===== ACCESOS ===== -->
@@ -480,10 +456,10 @@ export function SentimientosPage(router) {
   const extraPanel = page.querySelector('#moodExtra');
   const customInput = page.querySelector('#moodCustomInput');
   const customForm = page.querySelector('#moodCustomForm');
-  const statsToggle = page.querySelector('#sentStatsToggle');
-  // Las cifras arrancan plegadas: lo importante de esta pantalla es el ánimo
-  // de hoy, no una fila de números. Se abren solo si el usuario las pide.
-  let statsOpen = false;
+  const calBox = page.querySelector('#sentMonthCal');
+  const calLabel = page.querySelector('#sentMonthLabel');
+  const calSub = page.querySelector('#sentMonthSub');
+  const calLegend = page.querySelector('#sentMonthLegend');
 
   // ==========================================
   // SELECCIÓN — atajos y desplegable comparten estado
@@ -520,7 +496,6 @@ export function SentimientosPage(router) {
   // ==========================================
   function applyMoodUI(mood) {
     todayMood = mood || null;
-    selection = mood ? mood.items.map(item => ({ ...item })) : [];
 
     const today = todayISO();
     if (mood) {
@@ -553,7 +528,7 @@ export function SentimientosPage(router) {
       if (saved) saved.hidden = true;
       if (feedback) feedback.hidden = true;
     }
-    if (weekPerson === 'self') renderWeek();
+    if (monthPerson === 'self') renderMonth();
   }
 
   // ==========================================
@@ -562,60 +537,54 @@ export function SentimientosPage(router) {
   let saveTimer = null;
   let saving = false;
   let queued = null;
+  let draftRevision = 0;
+  let disposed = false;
 
   function scheduleSave() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => flushSave(selection.slice()), 400);
+    const revision = ++draftRevision;
+    queued = null;
+    // Desmarcar el borrador no elimina un registro que ya se había enviado.
+    if (!selection.length) return;
+    const items = selection.slice();
+    saveTimer = setTimeout(() => flushSave({ items, revision }), 400);
   }
 
   async function flushSave(snapshot) {
+    if (disposed) return;
     queued = snapshot;
     if (saving) return;
     saving = true;
     try {
       while (queued) {
-        const items = queued;
+        const next = queued;
         queued = null;
-        await persist(items);
+        await persist(next);
       }
     } finally {
       saving = false;
     }
   }
 
-  async function persist(items) {
+  async function persist({ items, revision }) {
     try {
-      let mood;
-      if (!items.length) {
-        // Sin nada marcado el día se queda sin emoción (si sigue en su ventana).
-        const res = await moodStore.removeTodayMood();
-        if (res.locked) {
-          queued = null;
-          applyMoodUI(res.mood);
-          refreshMoodSide();
-          toast('Este ánimo ya quedó registrado 🤍');
-          return;
-        }
-        mood = res.mood;
-      } else {
-        mood = await moodStore.saveMoods(items);
+      const mood = await moodStore.saveMoods(items);
+      if (disposed) return;
+      // No borres lo que empezó a escribir o seleccionar mientras se enviaba.
+      if (revision === draftRevision) {
+        selection = [];
+        customInput.value = '';
+        openPalette(false);
       }
-      if (queued) {
-        todayMood = mood;
-        return;
-      } // hay un cambio más nuevo esperando
       applyMoodUI(mood);
-      refreshMoodSide();
+      refreshStreakWidget();
     } catch {
+      if (disposed) return;
       toast('No se pudo guardar el ánimo', 'error');
-      applyMoodUI(moodStore.getTodayMood());
+      // Conserva el borrador para que se pueda corregir o volver a enviar.
     }
   }
 
-  function refreshMoodSide() {
-    renderStats();
-    renderWeek();
-  }
 
   function openPalette(open) {
     extraPanel.hidden = !open;
@@ -624,136 +593,64 @@ export function SentimientosPage(router) {
   }
 
   // ==========================================
-  // CIFRAS
+  // CALENDARIO DEL MES — la misma lógica del historial
   // ==========================================
-  // La barra es la única puerta a las cifras: anuncia si están abiertas y, si
-  // todavía no hay ningún día registrado, no se enseña (no habría nada dentro).
-  function paintStatsToggle(hasStats) {
-    if (!statsToggle) return;
-    statsToggle.hidden = !hasStats;
-    statsToggle.setAttribute('aria-expanded', String(hasStats && statsOpen));
-    statsToggle.classList.toggle('is-open', hasStats && statsOpen);
-    const text = statsToggle.querySelector('.sent-stats-toggle-text');
-    if (text) text.textContent = statsOpen ? 'Ocultar información' : 'Más información';
-  }
+  const stateFor = who => (who === 'self' ? selfHistory : partnerHistory);
+  const ownerLabelFor = who => (who === 'self' ? selfLabel : partnerLabel);
 
-  if (statsToggle) {
-    statsToggle.addEventListener('click', () => {
-      statsOpen = !statsOpen;
-      renderStats();
-    });
-  }
+  function renderMonth() {
+    if (!calBox) return;
+    const who = monthPerson;
+    const label = ownerLabelFor(who);
+    const loading = who === 'partner' && partnerStatus === 'loading';
+    const failed = who === 'partner' && partnerStatus === 'error';
 
-  function renderStats() {
-    const box = page.querySelector('#sentStats');
-    if (!box) return;
-    const stats = computeStats(selfHistory.historyMap);
-    const hasStats = stats.totalDays > 0;
-    paintStatsToggle(hasStats);
-    if (!hasStats) {
-      box.hidden = true;
-      box.replaceChildren();
-      return;
-    }
-    const items = [
-      {
-        value: stats.totalDays,
-        label: stats.totalDays === 1 ? 'día registrado' : 'días registrados',
-      },
-      { value: stats.streak, label: stats.streak === 1 ? 'día seguido' : 'días seguidos' },
-      {
-        value: escapeHtml(stats.mostCommon?.emoji) || '—',
-        label: 'más frecuente',
-        emoji: !!stats.mostCommon,
-      },
-      { value: stats.daysThisMonth, label: 'este mes' },
-      { value: stats.best, label: 'mejor racha' },
-    ];
-    box.innerHTML = items
-      .map(
-        item => `
-      <div class="sent-stat">
-        <span class="sent-stat-value${item.emoji ? ' sent-stat-value--emoji' : ''}">${item.value}</span>
-        <span class="sent-stat-label">${item.label}</span>
-      </div>
-    `
-      )
-      .join('');
-    // Últimos 14 días de un vistazo: punto encendido = ese día hubo ánimo.
-    box.insertAdjacentHTML(
-      'beforeend',
-      `<div class="pro-strip" role="img" aria-label="Últimos 14 días con ánimo registrado">${stats.recent
-        .map(day => `<span class="pro-dot${day.mood ? ' is-on' : ''}"></span>`)
-        .join('')}</div>`
-    );
-    // Se repinta en cada cambio de ánimo: el plegado lo decide el usuario, no
-    // el repintado.
-    box.hidden = !statsOpen;
-
-    // Widget de racha (solo APK: en el navegador la llamada no hace nada).
-    saveStreakWidget({ days: stats.streak, best: stats.best });
-  }
-
-  // ==========================================
-  // NUESTRO ÁNIMO — siete días, sin inventar registros
-  // ==========================================
-  function renderWeek() {
-    const box = page.querySelector('#sentWeekDays');
-    const sub = page.querySelector('#sentWeekSub');
-    if (!box) return;
-
-    const isPartner = weekPerson === 'partner';
-    const state = isPartner ? partnerHistory : selfHistory;
-    const label = isPartner ? partnerLabel : selfLabel;
-    const loading = isPartner && partnerStatus === 'loading';
-    const failed = isPartner && partnerStatus === 'error';
-    const days = lastNDays(state.historyMap, 7, todayISO());
-    const registered = days.filter(day => day.mood).length;
-
-    box.innerHTML = days
-      .map(({ date, mood }) => {
-        const dayDate = new Date(`${date}T12:00:00`);
-        const number = Number(date.slice(8, 10));
-        const isToday = date === todayISO();
-        // Mientras se carga (o si falló) no se pinta «sin registro»: eso sería
-        // afirmar algo que todavía no se sabe.
-        let resolved = null;
-        let status = 'sin registro';
-        if (loading) status = 'cargando';
-        else if (failed) status = 'sin datos';
-        else if (mood) {
-          resolved = moodStore.resolveMood(mood);
-          status = resolved?.label || 'sin registro';
-        }
-        const readOut = `${number} de ${MONTHS_SHORT[dayDate.getMonth()]}${
-          isToday ? ' (hoy)' : ''
-        }: ${status}`;
-        return `<li class="sent-week-day${resolved ? ' has-mood' : ''}${isToday ? ' is-today' : ''}" aria-label="${escapeHtml(readOut)}">
-          <span class="sent-week-day-wd" aria-hidden="true">${WEEKDAY_INITIALS[dayDate.getDay()]}</span>
-          <span class="sent-week-day-num" aria-hidden="true">${number}</span>
-          ${
-            resolved
-              ? `<span class="sent-week-day-mark" aria-hidden="true">${escapeHtml(resolved.emoji)}</span>`
-              : '<span class="sent-week-day-mark is-empty" aria-hidden="true"></span>'
-          }
-        </li>`;
-      })
-      .join('');
-
-    if (sub) {
-      if (loading) sub.textContent = `Cargando el ánimo de ${label}…`;
-      else if (failed) sub.textContent = `No se pudo cargar · toca ${label} para reintentar`;
-      else
-        sub.textContent = registered
-          ? `${registered} de 7 días con ánimo · ${label}`
-          : `Sin registros estos siete días · ${label}`;
-    }
-
-    page.querySelectorAll('[data-week-person]').forEach(btn => {
-      const active = btn.dataset.weekPerson === weekPerson;
+    if (calLabel) calLabel.textContent = `${HIST_MONTHS[month.getMonth()]} ${month.getFullYear()}`;
+    page.querySelectorAll('[data-month-person]').forEach(btn => {
+      const active = btn.dataset.monthPerson === who;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+
+    // Mientras se carga (o si falló) no se pinta «sin registro»: eso sería
+    // afirmar algo que todavía no se sabe.
+    if (loading) {
+      if (calSub) calSub.textContent = `Cargando el ánimo de ${label}…`;
+      if (calLegend) calLegend.replaceChildren();
+      calBox.innerHTML = skeletonHTML({ rows: 3, label: `Cargando ánimo de ${label}` });
+      return;
+    }
+    if (failed) {
+      if (calSub) calSub.textContent = `No se pudo cargar · toca ${label} para reintentar`;
+      if (calLegend) calLegend.replaceChildren();
+      calBox.innerHTML = `<p class="sent-hist-empty">No se pudo cargar el ánimo de ${escapeHtml(label)}.<br><small>Vuelve a tocar su nombre para reintentar.</small></p>`;
+      return;
+    }
+
+    const calendar = monthCalendar(stateFor(who), month);
+    calBox.innerHTML = calendar.html;
+    if (calSub) {
+      calSub.textContent = calendar.count
+        ? `${calendar.count} ${calendar.count === 1 ? 'día registrado' : 'días registrados'} este mes`
+        : 'Sin registros este mes';
+    }
+    if (calLegend) {
+      calLegend.innerHTML = calendar.legend.length
+        ? calendar.legend
+            .map(
+              mood =>
+                `<span class="sent-month-legend-item"><span aria-hidden="true">${escapeHtml(mood.emoji)}</span>${escapeHtml(mood.label)}</span>`
+            )
+            .join('')
+        : '';
+    }
+  }
+
+  // El widget de racha de la APK sigue guardando su dato aunque la pantalla ya
+  // no enseñe cifras.
+  function refreshStreakWidget() {
+    const stats = computeStats(selfHistory.historyMap);
+    saveStreakWidget({ days: stats.streak, best: stats.best });
   }
 
   /**
@@ -765,7 +662,7 @@ export function SentimientosPage(router) {
   async function loadPartner() {
     if (partnerStatus === 'loading' || partnerStatus === 'ready') return;
     partnerStatus = 'loading';
-    renderWeek();
+    renderMonth();
     if (!partnerId) partnerId = await resolvePartnerId(selfId);
     let ok = false;
     if (partnerId) ok = await fetchHistory(partnerHistory, partnerId, selfId);
@@ -774,17 +671,33 @@ export function SentimientosPage(router) {
     }
     if (!page.isConnected) return;
     partnerStatus = ok ? 'ready' : 'error';
-    renderWeek();
+    renderMonth();
   }
 
-  page.querySelectorAll('[data-week-person]').forEach(button => {
+  page.querySelectorAll('[data-month-person]').forEach(button => {
     button.addEventListener('click', () => {
-      weekPerson = button.dataset.weekPerson;
+      monthPerson = button.dataset.monthPerson;
       // La pareja se pinta en cuanto su carga lo diga (cargando o lista):
       // así no parpadea un «sin registros» que todavía no se sabe.
-      if (weekPerson === 'partner' && partnerStatus !== 'ready') loadPartner();
-      else renderWeek();
+      if (monthPerson === 'partner' && partnerStatus !== 'ready') loadPartner();
+      else renderMonth();
     });
+  });
+
+  page.querySelector('#sentMonthPrev')?.addEventListener('click', () => {
+    month = new Date(month.getFullYear(), month.getMonth() - 1, 1);
+    renderMonth();
+  });
+  page.querySelector('#sentMonthNext')?.addEventListener('click', () => {
+    month = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+    renderMonth();
+  });
+
+  // El detalle del día vive en la hoja de siempre: un día con registro se abre.
+  calBox?.addEventListener('click', event => {
+    const cell = event.target.closest('[data-history-date]');
+    if (!cell || cell.disabled) return;
+    openMoodDay(stateFor(monthPerson), cell.dataset.historyDate, ownerLabelFor(monthPerson));
   });
 
   // ==========================================
@@ -793,10 +706,6 @@ export function SentimientosPage(router) {
   page.querySelectorAll('.sent-card').forEach(card => {
     card.addEventListener('click', () => router.navigate(card.dataset.href));
   });
-  page.querySelector('.sent-week-link')?.addEventListener('click', event => {
-    router.navigate(event.currentTarget.dataset.href);
-  });
-
   page.addEventListener('click', event => {
     const removeCustom = event.target.closest('[data-custom-remove]');
     if (removeCustom && page.contains(removeCustom)) {
@@ -814,6 +723,7 @@ export function SentimientosPage(router) {
   });
 
   moreBtn.addEventListener('click', () => openPalette(extraPanel.hidden));
+  customInput.addEventListener('input', () => { draftRevision++; });
 
   customForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -823,8 +733,8 @@ export function SentimientosPage(router) {
       toast('Escribe cómo te sientes', 'info');
       return;
     }
-    // La emoción escrita también forma parte de la selección múltiple.
-    selection = toggleMoodSelection(selection, item);
+    // Sustituye la emoción escrita: pulsar dos veces «Cambiar» no la desmarca.
+    selection = [...selection.filter(existing => existing.id !== customMood.id), item];
     customInput.value = item.label;
     paintSelection();
     scheduleSave();
@@ -832,180 +742,29 @@ export function SentimientosPage(router) {
 
   // Estado inicial
   applyMoodUI(todayMood);
-  // Si hoy hay emociones que no son atajos, el desplegable arranca abierto:
-  // si no, parecería que solo hay una marcada.
-  openPalette(selection.some(item => !quickIds.has(item.id)));
-  renderStats();
-  renderWeek();
+  openPalette(false);
 
   // El historial propio, al abrir; el de la pareja, solo cuando se pide.
   fetchHistory(selfHistory, selfId, selfId).then(() => {
     if (!page.isConnected) return;
-    renderStats();
-    renderWeek();
+    renderMonth();
+    refreshStreakWidget();
   });
 
   // El ánimo puede haber cambiado en otro dispositivo mientras mirábamos
   moodStore.fetchTodayMood().then(remoteMood => {
-    if (!page.isConnected) return;
+    if (!page.isConnected || saving || draftRevision > 0) return;
     if ((remoteMood?.id || null) !== (todayMood?.id || null)) {
       applyMoodUI(remoteMood);
-      refreshMoodSide();
+      refreshStreakWidget();
     }
   });
 
-  return page;
-}
-
-// ==========================================
-// PANTALLA · HISTORIAL EMOCIONAL
-// El calendario mensual completo, separado del calendario de planes.
-// ==========================================
-export function HistorialEmocionalPage(router) {
-  const page = document.createElement('div');
-  page.className = 'sentimientos-page sent-history-page';
-
-  const selfUser = userStore.getUser();
-  const selfId = selfUser?.id || null;
-  const selfLabel = userStore.isAdmin ? 'Peluche' : 'Princesa';
-  const partnerLabel = userStore.isAdmin ? 'Princesa' : 'Peluche';
-  let partnerId = null;
-  let owner = 'self';
-
-  const selfHistory = createHistoryState(moodStore.getTodayMood());
-  const partnerHistory = createHistoryState(null);
-  let month = new Date();
-  let loadToken = 0;
-
-  const stateFor = who => (who === 'self' ? selfHistory : partnerHistory);
-  const ownerIdFor = who => (who === 'self' ? selfId : partnerId);
-  const ownerLabelFor = who => (who === 'self' ? selfLabel : partnerLabel);
-
-  page.innerHTML = `
-    ${renderPageHeader({
-      title: 'Historial emocional',
-      subtitle: 'Los días que habéis registrado, mes a mes',
-      back: true,
-    })}
-
-    <section class="card sent-history" aria-labelledby="sentHistoryTitle">
-      <div class="sent-history-person" role="group" aria-label="Ver el historial de">
-        <button type="button" class="sent-history-person-btn is-active" data-history-person="self" aria-pressed="true">${selfLabel}</button>
-        <button type="button" class="sent-history-person-btn" data-history-person="partner" aria-pressed="false" disabled>${partnerLabel}</button>
-      </div>
-      <div class="sent-history-head">
-        <div class="sent-history-copy">
-          <h2 class="sent-history-title" id="sentHistoryTitle">Ánimo de ${selfLabel}</h2>
-          <p class="sent-history-sub" id="sentHistorySub"></p>
-        </div>
-        <div class="sent-history-nav">
-          <button type="button" class="icon-btn" id="histPrev" aria-label="Mes anterior">${icon('back', 18)}</button>
-          <span class="sent-history-label" id="histLabel"></span>
-          <button type="button" class="icon-btn" id="histNext" aria-label="Mes siguiente">${icon('chev', 18)}</button>
-        </div>
-      </div>
-      <div class="sent-hist-cal" id="histCal"></div>
-      <div class="sent-history-legend" id="histLegend"></div>
-    </section>
-
-    <p class="sent-history-note">
-      Solo el ánimo que cada persona decide compartir. Los planes, las fechas y los regalos
-      siguen en su calendario.
-    </p>
-  `;
-
-  function renderCalendar() {
-    const cal = page.querySelector('#histCal');
-    const label = page.querySelector('#histLabel');
-    const legend = page.querySelector('#histLegend');
-    const sub = page.querySelector('#sentHistorySub');
-    if (!cal || !label) return;
-
-    const calendar = monthCalendar(stateFor(owner), month);
-    label.textContent = calendar.label;
-    cal.innerHTML = calendar.html;
-    if (legend) {
-      legend.innerHTML = calendar.legend.length
-        ? calendar.legend
-            .map(
-              mood =>
-                `<span class="sent-hist-legend-item"><span aria-hidden="true">${escapeHtml(mood.emoji)}</span>${escapeHtml(mood.label)}</span>`
-            )
-            .join('')
-        : '';
-    }
-    if (sub) {
-      sub.textContent = calendar.count
-        ? `${calendar.count} ${calendar.count === 1 ? 'día guardado' : 'días guardados'} este mes`
-        : 'Todavía sin registros este mes';
-    }
-  }
-
-  async function loadOwner(who) {
-    const targetId = ownerIdFor(who);
-    if (!targetId) return;
-    const token = ++loadToken;
-    const state = stateFor(who);
-    const hadLocal = Object.keys(state.historyMap).length > 0;
-    if (!hadLocal) {
-      page.querySelector('#histCal').innerHTML = skeletonHTML({
-        rows: 3,
-        label: `Cargando ánimo de ${ownerLabelFor(who)}`,
-      });
-    }
-    await fetchHistory(state, targetId, selfId);
-    if (!page.isConnected || token !== loadToken) return;
-    renderCalendar();
-  }
-
-  function selectOwner(who) {
-    owner = who;
-    page.querySelectorAll('[data-history-person]').forEach(button => {
-      const active = button.dataset.historyPerson === who;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-pressed', String(active));
-    });
-    const title = page.querySelector('#sentHistoryTitle');
-    if (title) title.textContent = `Ánimo de ${ownerLabelFor(who)}`;
-    renderCalendar();
-    loadOwner(who);
-  }
-
-  page.querySelectorAll('[data-history-person]').forEach(button => {
-    button.addEventListener('click', () => {
-      if (button.disabled) return;
-      selectOwner(button.dataset.historyPerson);
-    });
-  });
-
-  page.querySelector('#histPrev')?.addEventListener('click', () => {
-    month = new Date(month.getFullYear(), month.getMonth() - 1, 1);
-    renderCalendar();
-  });
-  page.querySelector('#histNext')?.addEventListener('click', () => {
-    month = new Date(month.getFullYear(), month.getMonth() + 1, 1);
-    renderCalendar();
-  });
-
-  page.querySelector('#histCal')?.addEventListener('click', event => {
-    const cell = event.target.closest('[data-history-date]');
-    if (!cell || cell.disabled) return;
-    openMoodDay(stateFor(owner), cell.dataset.historyDate, ownerLabelFor(owner));
-  });
-
-  page.querySelector('[data-back]')?.addEventListener('click', () => {
-    router.navigate('/sentimientos');
-  });
-
-  renderCalendar();
-  loadOwner('self');
-
-  resolvePartnerId(selfId).then(userId => {
-    if (!page.isConnected || !userId) return;
-    partnerId = userId;
-    const partnerButton = page.querySelector('[data-history-person="partner"]');
-    if (partnerButton) partnerButton.disabled = false;
-  });
+  page.cleanup = () => {
+    disposed = true;
+    clearTimeout(saveTimer);
+    queued = null;
+  };
 
   return page;
 }

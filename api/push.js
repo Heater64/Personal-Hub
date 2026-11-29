@@ -1496,9 +1496,26 @@ async function handleNotifyAdmin(req, res) {
     return res.status(200).json({ success: true, sent: 0, skipped: true, reason: 'Admin event' });
   }
 
-  // Sin la migración del ciclo aplicada la lectura falla con 42P01; el aviso
-  // se salta en silencio en vez de devolver un 500 que parecería un fallo.
+  // Los avisos del ciclo requieren compartir activo y consentimiento separado
+  // para notificaciones. El servidor vuelve a comprobar ambos permisos y no
+  // confía solo en el cliente.
   const missingTables = new Set(['42P01', '42883']);
+  let cycleSharing = null;
+  if (kind.startsWith('cycle_')) {
+    const { data, error } = await supabase
+      .from('cycle_sharing')
+      .select('sharing_enabled, cycle_notifications_enabled, shared_fields')
+      .eq('owner_id', user.id)
+      .maybeSingle();
+    if (error && (missingTables.has(error.code) || error.code === '42703')) {
+      return res.status(200).json({ success: true, sent: 0, skipped: true, reason: 'Cycle consent unavailable' });
+    }
+    if (error) throw error;
+    cycleSharing = data;
+    if (cycleSharing?.sharing_enabled !== true || cycleSharing?.cycle_notifications_enabled !== true) {
+      return res.status(200).json({ success: true, sent: 0, skipped: true, reason: 'Cycle consent disabled' });
+    }
+  }
 
   let alert;
   if (kind === 'cycle_period') {
@@ -1516,19 +1533,7 @@ async function handleNotifyAdmin(req, res) {
     if (!period) return res.status(404).json({ error: 'No cycle period found' });
     alert = adminCyclePeriodPayload(period);
   } else if (kind === 'cycle_share') {
-    const { data: sharing, error } = await supabase
-      .from('cycle_sharing')
-      .select('sharing_enabled, shared_fields')
-      .eq('owner_id', user.id)
-      .maybeSingle();
-    if (error && missingTables.has(error.code)) {
-      return res.status(200).json({ success: true, sent: 0, skipped: true, reason: 'No cycle tables' });
-    }
-    if (error) throw error;
-    if (!sharing?.sharing_enabled) {
-      return res.status(200).json({ success: true, sent: 0, skipped: true, reason: 'Not sharing' });
-    }
-    alert = adminCycleSharePayload(sharing);
+    alert = adminCycleSharePayload(cycleSharing);
   } else if (kind === 'cycle_log') {
     const { data: log, error } = await supabase
       .from('cycle_daily_logs')

@@ -1,6 +1,6 @@
 /* ==========================================
    Rincón — datos de fotos y portadas
-   Fotos de Curiosidades (Wikimedia Commons CC/PD), degradados de portada
+   Medios archivados de Curiosidades (Wikimedia Commons CC/PD), degradados de portada
    para las tarjetas sin fotos reales y las proporciones del masonry.
    Todo dato puro: ni DOM ni estado.
    ========================================== */
@@ -14,7 +14,7 @@ export function gradientPoster(from, to) {
   return 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
 
-/* Fotos reales de las 3 secciones de Curiosidades (Commons CC/PD). */
+/* Referencias multimedia archivadas; no cargar desde pantallas activas. */
 const SPB_IMG = [
   'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5b/Trinity_Bridge_at_night%2C_Saint_Petersburg%2C_Russia.jpg/960px-Trinity_Bridge_at_night%2C_Saint_Petersburg%2C_Russia.jpg',
   'https://upload.wikimedia.org/wikipedia/commons/thumb/d/dc/Saint_Isaac%27s_Cathedral_Sept._2012_Interior.jpg/960px-Saint_Isaac%27s_Cathedral_Sept._2012_Interior.jpg',

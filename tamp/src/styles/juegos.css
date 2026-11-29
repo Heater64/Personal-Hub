@@ -314,7 +314,7 @@
   text-align: center; padding: var(--sp-24); margin-bottom: var(--sp-24);
 }
 
-.juegos-footer p { font-size: var(--fs-sm); color: var(--theme-text-tertiary); opacity: 0.6; margin: 0; }
+.juegos-footer p { font-size: var(--fs-sm); color: var(--theme-text-secondary); margin: 0; }
 
 /* ==========================================
    RESPONSIVE

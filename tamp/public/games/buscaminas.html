@@ -158,7 +158,8 @@
         }
 
         .board {
-            display: grid;
+            display: flex;
+            flex-direction: column;
             gap: 2px;
             width: 100%;
             max-width: 520px;
@@ -170,8 +171,19 @@
             border: 1px solid var(--panel-border);
         }
 
+        .board-row {
+            display: grid;
+            grid-template-columns: repeat(var(--board-columns, 8), minmax(0, 1fr));
+            gap: 2px;
+            flex: 1;
+            min-height: 0;
+        }
+
         .cell {
             aspect-ratio: 1/1;
+            width: 100%;
+            height: 100%;
+            padding: 0;
             background: rgba(255,255,255,0.08);
             border: 1px solid rgba(255,255,255,0.06);
             border-radius: 4px;
@@ -192,6 +204,12 @@
             background: rgba(255,255,255,0.15);
             transform: scale(1.02);
             z-index: 1;
+        }
+
+        .cell:focus-visible {
+            z-index: 2;
+            outline: 2px solid var(--gold);
+            outline-offset: 1px;
         }
 
         .cell.revealed {
@@ -554,11 +572,11 @@
         </div>
 
         <div class="board-wrap">
-            <div class="board" id="board"></div>
+            <div class="board" id="board" role="grid" aria-label="Tablero de Buscaminas"></div>
         </div>
 
         <div class="controls-hint" aria-label="Controles">
-            <span class="desktop-hint">🖱 Click izquierdo: revelar · Click derecho: poner bandera</span>
+            <span class="desktop-hint">Con una casilla enfocada: Flechas mover · Enter/Espacio revelar o marcar · B: bandera · R: nuevo juego · Clic derecho: bandera</span>
             <span class="mobile-hint">Toca para revelar · Activa 🚩 para marcar</span>
         </div>
 
@@ -574,7 +592,7 @@
 
     <div class="toast" id="toast"></div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💥</div>
             <h2 id="msgTitle">¡Boom!</h2>
@@ -612,6 +630,7 @@
             let paused = false;
             let flagMode = false;
             let isGameActive = false;
+            let activeCell = { x: 0, y: 0 };
 
             // Cronómetro centralizado: arranca/para sin duplicar lógica.
             function startTimer() {
@@ -642,6 +661,11 @@
                 ROWS = config.rows;
                 COLS = config.cols;
                 MINES = config.mines;
+                activeCell = { x: 0, y: 0 };
+                boardEl.style.setProperty('--board-columns', COLS);
+                boardEl.setAttribute('aria-rowcount', ROWS);
+                boardEl.setAttribute('aria-colcount', COLS);
+                boardEl.setAttribute('aria-label', `Tablero de Buscaminas ${config.label}: ${ROWS} filas por ${COLS} columnas. Usa las flechas para moverte y Enter o Espacio para jugar.`);
 
                 board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
                 revealed = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
@@ -797,19 +821,35 @@
 
             // --- Renderizar ---
             function render() {
-                boardEl.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+                const restoreFocus = boardEl.contains(document.activeElement);
+                if (restoreFocus && document.activeElement.dataset.x !== undefined) {
+                    activeCell = {
+                        x: Number(document.activeElement.dataset.x),
+                        y: Number(document.activeElement.dataset.y),
+                    };
+                }
                 boardEl.innerHTML = '';
 
                 for (let y = 0; y < ROWS; y++) {
+                    const rowEl = document.createElement('div');
+                    rowEl.className = 'board-row';
+                    rowEl.setAttribute('role', 'row');
                     for (let x = 0; x < COLS; x++) {
                         const cell = document.createElement('div');
                         cell.className = 'cell';
+                        cell.setAttribute('role', 'gridcell');
+                        cell.tabIndex = x === activeCell.x && y === activeCell.y ? 0 : -1;
                         cell.dataset.x = x;
                         cell.dataset.y = y;
 
                         const isRevealed = revealed[y][x];
                         const isFlagged = flagged[y][x];
                         const value = board[y][x];
+
+                        const cellState = isRevealed
+                            ? value === -1 ? 'mina' : value > 0 ? `${value} ${value === 1 ? 'mina' : 'minas'} alrededor` : 'vacía'
+                            : isFlagged ? 'marcada con bandera' : 'cubierta';
+                        cell.setAttribute('aria-label', `Fila ${y + 1}, columna ${x + 1}: ${cellState}`);
 
                         if (isRevealed) {
                             cell.classList.add('revealed');
@@ -833,6 +873,7 @@
 
                         // Eventos
                         cell.addEventListener('click', () => {
+                            activeCell = { x, y };
                             if (flagMode) {
                                 toggleFlag(x, y);
                             } else {
@@ -842,7 +883,32 @@
 
                         cell.addEventListener('contextmenu', (e) => {
                             e.preventDefault();
+                            activeCell = { x, y };
                             toggleFlag(x, y);
+                        });
+
+                        cell.addEventListener('focus', () => {
+                            activeCell = { x, y };
+                        });
+
+                        cell.addEventListener('keydown', (e) => {
+                            const moves = {
+                                ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+                                ArrowUp: [0, -1], ArrowDown: [0, 1],
+                            };
+                            if (moves[e.key]) {
+                                e.preventDefault();
+                                const [dx, dy] = moves[e.key];
+                                activeCell = {
+                                    x: Math.max(0, Math.min(COLS - 1, x + dx)),
+                                    y: Math.max(0, Math.min(ROWS - 1, y + dy)),
+                                };
+                                getCellElement(activeCell.x, activeCell.y)?.focus();
+                            } else if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                if (flagMode) toggleFlag(x, y);
+                                else reveal(x, y);
+                            }
                         });
 
                         // Doble click para revelar alrededor (si está marcado con banderas)
@@ -874,9 +940,12 @@
                             }
                         });
 
-                        boardEl.appendChild(cell);
+                        rowEl.appendChild(cell);
                     }
+                    boardEl.appendChild(rowEl);
                 }
+
+                if (restoreFocus) getCellElement(activeCell.x, activeCell.y)?.focus();
 
                 // Actualizar contador de minas restantes
                 const flaggedCount = flagged.flat().filter(Boolean).length;
@@ -905,6 +974,7 @@
             document.getElementById('msgBtn').addEventListener('click', () => {
                 hideMessage();
                 resetGame();
+                getCellElement(activeCell.x, activeCell.y)?.focus();
             });
 
             // --- Reset ---
@@ -933,7 +1003,10 @@
             }
 
             // --- Eventos ---
-            resetBtn.addEventListener('click', resetGame);
+            resetBtn.addEventListener('click', () => {
+                resetGame();
+                getCellElement(activeCell.x, activeCell.y)?.focus({ preventScroll: true });
+            });
 
             flagModeBtn.addEventListener('click', () => {
                 flagMode = !flagMode;
@@ -948,13 +1021,15 @@
                 btn.addEventListener('click', () => setDifficulty(btn.dataset.diff));
             });
 
-            // Tecla B para alternar modo bandera
-            document.addEventListener('keydown', (e) => {
+            // Los atajos viven en la cuadrícula: no interfieren con dificultad ni acciones externas.
+            boardEl.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
                 if (e.key === 'b' || e.key === 'B') {
                     flagModeBtn.click();
                 }
                 if (e.key === 'r' || e.key === 'R') {
                     resetGame();
+                    getCellElement(activeCell.x, activeCell.y)?.focus({ preventScroll: true });
                 }
             });
 

@@ -242,7 +242,7 @@ test('el saludo matinal obedece al interruptor «Recordatorio diario»', async (
   // App abierta: el aviso local se salta si el tipo está apagado.
   assert.match(
     app,
-    /if \(getNotifSettings\(\)\.daily\) \{[\s\S]{0,500}?showDailyNotification\(\s*greeting/,
+    /if \(authenticatedRuntime\.notifications\.getNotifSettings\(\)\.daily\) \{[\s\S]{0,500}?authenticatedRuntime\.notifications\.showDailyNotification\(\s*greeting/,
     'el aviso local del saludo va dentro del interruptor diario'
   );
   // App cerrada (periodicsync): el SW recibe el interruptor y lo comprueba.

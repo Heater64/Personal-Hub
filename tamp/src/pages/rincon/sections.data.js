@@ -5,12 +5,11 @@
    ========================================== */
 
 import {
-  GALLERY_FOLDERS, MEME_FOLDERS, SPB_DATA,
+  GALLERY_FOLDERS, MEME_FOLDERS,
   isVideo, getVideoPoster
 } from '../../services/rincon-data.js';
 import { GAMES } from '../../data/games.catalog.js';
 import { gameCover } from '../../utils/gameCovers.js';
-import { SPB_IMG, GATO_IMG } from './media.data.js';
 import { getSongCovers } from './songCovers.js';
 import { player } from '../../services/player.service.js';
 import { getContinueWatching, getCatalogSync } from '../../services/seriesData.js';
@@ -20,7 +19,7 @@ export const SECTIONS = [
     id: 'galeria-memes',
     icon: 'image',
     emoji: '🖼️',
-    title: 'Galería y Memes',
+    title: 'Recuerdos',
     desc: 'Cada fotografía guarda un recuerdo. Y cada meme, una sonrisa.',
     internal: true,
     previewType: 'gallery',
@@ -59,24 +58,6 @@ export const SECTIONS = [
     }
   },
   {
-    id: 'curiosidades',
-    icon: 'globe',
-    emoji: '💡',
-    title: 'Curiosidades',
-    desc: 'Siempre hay algo nuevo por descubrir.',
-    dataHint: (SPB_DATA?.quickStats?.[0]?.label || 'Río San Juan') + ': ' + (SPB_DATA?.quickStats?.[0]?.sub || ''),
-    internal: true,
-    // Fotos reales de las 3 secciones: San Juan Pueblo, San Petersburgo y Gatos
-    getPreview() {
-      const photos = (SPB_DATA?.galeriaSPB || []).map(p => p.src).filter(Boolean);
-      const posters = [...photos, ...SPB_IMG, ...GATO_IMG];
-      return {
-        cover: posters[Math.floor(Math.random() * posters.length)] || '',
-        posters: posters.toSorted(() => Math.random() - 0.5)
-      };
-    }
-  },
-  {
     id: 'canciones',
     icon: 'music',
     emoji: '🎵',
@@ -99,8 +80,8 @@ export const SECTIONS = [
     id: 'series',
     icon: 'tv',
     emoji: '🎬',
-    title: 'Series',
-    desc: 'Historias que disfrutamos juntos.',
+    title: 'Videoteca',
+    desc: 'Nuestras series y películas.',
     href: '/series',
     // Dentro de esta tarjeta se muestran las portadas: los títulos en
     // "Seguir viendo" si hay progreso, o títulos aleatorios si no.

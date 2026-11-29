@@ -20,7 +20,7 @@ import { MUNDOS, MUNDO_DE } from './mundos.data.js';
 export const SEARCH_CARDS = Object.freeze([
   {
     id: 'galeria-memes',
-    label: 'Galería y Memes',
+    label: 'Recuerdos',
     path: '/galeria',
     keywords: 'fotos recuerdos album imagenes galeria memes humor',
   },
@@ -31,12 +31,6 @@ export const SEARCH_CARDS = Object.freeze([
     keywords: 'jugar partidas snake buscaminas ahorcado retos',
   },
   {
-    id: 'curiosidades',
-    label: 'Curiosidades',
-    path: '/curiosidades',
-    keywords: 'datos lugares historia gatos animales comida',
-  },
-  {
     id: 'canciones',
     label: 'Canciones',
     path: '/canciones',
@@ -44,7 +38,7 @@ export const SEARCH_CARDS = Object.freeze([
   },
   {
     id: 'series',
-    label: 'Series',
+    label: 'Videoteca',
     path: '/series',
     keywords: 'peliculas capitulos ver pendientes seguir viendo',
   },

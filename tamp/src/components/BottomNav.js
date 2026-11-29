@@ -1,8 +1,8 @@
 /* ==========================================
    BottomNav — navegación inferior (móvil)
-   5 secciones, indicador activo suave y píldora en el icono.
-   Las pestañas salen del registro de rutas: la usuaria ve «Inicio» y el
-   admin ve «Admin» en su lugar (no usa la pantalla diaria).
+   4 pestañas definidas por el registro de rutas, con indicador activo suave
+   y píldora en el icono. Las etiquetas y la visibilidad salen del mismo
+   registro para ambos roles.
    ========================================== */
 
 import { userStore } from '../stores/user.store.js';

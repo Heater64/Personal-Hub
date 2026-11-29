@@ -100,7 +100,7 @@ export function JustTheWayYouArePage(router) {
         <!-- PLAYER -->
         <div class="jt-player">
           <div class="jt-player-card">
-            <button class="jt-play-btn" id="playBtn" aria-label="Reproducir">
+            <button class="jt-play-btn" id="playBtn" aria-label="Reproducir" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="5 3 19 12 5 21 5 3"/></svg>
             </button>
             <div class="jt-player-info">
@@ -114,7 +114,7 @@ export function JustTheWayYouArePage(router) {
               <div class="jt-time" id="timeDisplay">0:00</div>
             </div>
           </div>
-          <div class="jt-progress-track" id="progressTrack">
+          <div class="jt-progress-track" id="progressTrack" role="slider" tabindex="0" aria-label="Posición de reproducción" aria-valuemin="0" aria-valuemax="230" aria-valuenow="0" aria-valuetext="0:00 de 3:50">
             <div class="jt-progress-fill" id="progressFill"></div>
           </div>
         </div>
@@ -161,7 +161,7 @@ export function JustTheWayYouArePage(router) {
         </div>
       </div>
 
-      <audio id="jtAudio" loop preload="auto">
+      <audio id="jtAudio" loop preload="metadata">
         <source src="${SONG_DATA.audio}" type="audio/mpeg">
       </audio>
     `;
@@ -267,21 +267,37 @@ export function JustTheWayYouArePage(router) {
       if (playing) {
         audio.pause();
         playBtn.innerHTML = PLAY_ICON;
+        playBtn.setAttribute('aria-label', 'Reproducir');
+        playBtn.setAttribute('aria-pressed', 'false');
         bars.classList.remove('playing');
         playing = false;
       } else {
         audio.play().catch(() => {});
         playBtn.innerHTML = PAUSE_ICON;
+        playBtn.setAttribute('aria-label', 'Pausar');
+        playBtn.setAttribute('aria-pressed', 'true');
         bars.classList.add('playing');
         playing = true;
       }
     }
+
+    function syncProgressValue() {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      const currentTime = audio.currentTime || 0;
+      progressTrack.setAttribute('aria-valuemax', String(Math.round(audio.duration)));
+      progressTrack.setAttribute('aria-valuenow', String(Math.round(currentTime)));
+      progressTrack.setAttribute('aria-valuetext', `${fmt(currentTime)} de ${fmt(audio.duration)}`);
+    }
+
+    audio.addEventListener('loadedmetadata', syncProgressValue);
+    syncProgressValue();
 
     audio.addEventListener('timeupdate', () => {
       if (audio.duration) {
         const t = audio.currentTime;
         timeDisplay.textContent = fmt(t);
         progressFill.style.width = `${(t / audio.duration) * 100}%`;
+        syncProgressValue();
         syncLyrics(t);
 
         // Actualizar overlay de calibración si está activo
@@ -305,23 +321,25 @@ export function JustTheWayYouArePage(router) {
       }
     });
 
-    // Attempt autoplay gracefully
-    audio.play().then(() => {
-      playing = true;
-      playBtn.innerHTML = PAUSE_ICON;
-      bars.classList.add('playing');
-    }).catch(() => {
-      // Autoplay blocked — user must click play
-      playing = false;
-    });
-
     playBtn.addEventListener('click', togglePlay);
 
     progressTrack?.addEventListener('click', (e) => {
       if (!audio.duration) return;
       const rect = progressTrack.getBoundingClientRect();
       const pct = (e.clientX - rect.left) / rect.width;
-      audio.currentTime = pct * audio.duration;
+      audio.currentTime = Math.max(0, Math.min(1, pct)) * audio.duration;
+    });
+
+    progressTrack?.addEventListener('keydown', (event) => {
+      if (!audio.duration) return;
+      let nextTime;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') nextTime = audio.currentTime - 5;
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') nextTime = audio.currentTime + 5;
+      else if (event.key === 'Home') nextTime = 0;
+      else if (event.key === 'End') nextTime = audio.duration;
+      else return;
+      event.preventDefault();
+      audio.currentTime = Math.max(0, Math.min(audio.duration, nextTime));
     });
 
     // ==========================================

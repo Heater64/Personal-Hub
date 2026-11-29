@@ -7,6 +7,7 @@
    ========================================== */
 
 import '../styles/menstruacion.css';
+import '../styles/menstruacion-refine.css';
 import { renderPageHeader } from '../components/PageHeader.js';
 import { icon } from '../components/ui.js';
 import { escapeHtml } from '../utils/escape.js';
@@ -35,10 +36,8 @@ import { maybeNotify } from './menstruacion/reminders.js';
 const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
   { id: 'calendario', label: 'Calendario', icon: 'calendar' },
-  { id: 'registro', label: 'Registro', icon: 'pencil' },
   { id: 'historial', label: 'Historial', icon: 'archive' },
   { id: 'estadisticas', label: 'Estadísticas', icon: 'chart' },
-  { id: 'ajustes', label: 'Ajustes', icon: 'gear' },
 ];
 
 const VIEWS = {
@@ -88,13 +87,34 @@ export function MenstruacionPage(router) {
       month: month - 1,
       statsWindow: 6,
       logDate: today,
+      calendarDate: today,
+      returnTab: 'inicio',
+      scrollByTab: {},
       loading: true,
       error: '',
       firstLoad: true,
     },
     setTab(tab) {
-      ctx.ui.tab = VIEWS[tab] ? tab : 'inicio';
+      const next = VIEWS[tab] ? tab : 'inicio';
+      if (next === ctx.ui.tab) {
+        router?.scrollToTop?.();
+        return;
+      }
+      const logForm = page.querySelector('[data-log-form]');
+      if (ctx.ui.tab === 'registro' && logForm?.dataset.dirty === 'true' && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos?')) return;
+      const scrollRoot = page.closest('.main') || document.querySelector('.main');
+      ctx.ui.scrollByTab[ctx.ui.tab] = scrollRoot?.scrollTop || window.scrollY || 0;
+      if (next === 'registro' || next === 'ajustes') ctx.ui.returnTab = ctx.ui.tab;
+      history.pushState(
+        { ...(history.state || {}), __phInPage: true, __cyTab: next },
+        '',
+      );
+      ctx.ui.tab = next;
       paint();
+      requestAnimationFrame(() => {
+        const root = page.closest('.main') || document.querySelector('.main');
+        if (root) root.scrollTop = ctx.ui.scrollByTab[next] || 0;
+      });
     },
     repaint() {
       paint();
@@ -181,17 +201,19 @@ export function MenstruacionPage(router) {
 
   function paint() {
     const tabs = partnerOnly ? [{ id: 'pareja', label: 'Pareja', icon: 'heart' }] : [...TABS];
-    if (!partnerOnly && ctx.snapshot?.shared) {
-      tabs.push({ id: 'pareja', label: 'Pareja', icon: 'heart' });
-    }
     if (!tabs.some(tab => tab.id === ctx.ui.tab)) ctx.ui.tab = tabs[0].id;
 
     let body;
     if (ctx.ui.loading && !ctx.data) body = skeleton();
     else body = renderBody();
 
+    const isSettings = !partnerOnly && ctx.ui.tab === 'ajustes';
+    const isLog = !partnerOnly && ctx.ui.tab === 'registro';
+    const headerActions = partnerOnly ? '' : isSettings || isLog
+      ? `<button type="button" class="icon-btn" data-back-tab aria-label="Volver">${icon('chevron-left', 18)}</button>`
+      : `<button type="button" class="icon-btn cy-settings-trigger" data-open-settings aria-label="Ajustes" title="Ajustes">${icon('gear', 18)}</button>`;
     page.innerHTML = `
-      ${renderPageHeader({ title: 'Menstruación', subtitle: subtitle() })}
+      ${renderPageHeader({ title: isSettings ? 'Ajustes' : isLog ? 'Registro diario' : 'Menstruación', subtitle: isSettings ? 'Privacidad, calendario y tus datos' : isLog ? 'Añade solo lo que quieras guardar' : subtitle(), actions: headerActions })}
       ${
         tabs.length > 1
           ? `<nav class="chips cy-nav" role="tablist" aria-label="Secciones de Menstruación">
@@ -200,7 +222,7 @@ export function MenstruacionPage(router) {
             tab => `
           <button type="button" class="chip cy-nav-chip${tab.id === ctx.ui.tab ? ' chip--active' : ''}"
             role="tab" aria-selected="${tab.id === ctx.ui.tab}" data-tab="${tab.id}">
-            ${icon(tab.icon, 15)}<span>${tab.label}</span>
+            ${icon(tab.icon, 16)}<span>${tab.label}</span>
           </button>
         `
           )
@@ -214,9 +236,13 @@ export function MenstruacionPage(router) {
 
     page.querySelectorAll('[data-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
-        ctx.ui.tab = btn.dataset.tab;
-        paint();
+        ctx.setTab(btn.dataset.tab);
       });
+    });
+    page.querySelector('[data-open-settings]')?.addEventListener('click', () => ctx.setTab('ajustes'));
+    page.querySelector('[data-back-tab]')?.addEventListener('click', () => {
+      if (history.state?.__cyTab) router?.back?.('/menstruacion');
+      else ctx.setTab(ctx.ui.returnTab || 'inicio');
     });
 
     bindBody();
@@ -263,7 +289,26 @@ export function MenstruacionPage(router) {
     }
   }
 
+  const onPopState = event => {
+    const tab = event.state?.__cyTab || router?.currentRoute?.query?.tab || (partnerOnly ? 'pareja' : 'inicio');
+    if (!VIEWS[tab] || tab === ctx.ui.tab) return;
+    const logForm = page.querySelector('[data-log-form]');
+    if (ctx.ui.tab === 'registro' && logForm?.dataset.dirty === 'true' && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos?')) {
+      history.pushState({ ...(history.state || {}), __phInPage: true, __cyTab: ctx.ui.tab }, '');
+      return;
+    }
+    ctx.ui.tab = tab;
+    paint();
+    requestAnimationFrame(() => {
+      const root = page.closest('.main') || document.querySelector('.main');
+      if (root) root.scrollTop = ctx.ui.scrollByTab[tab] || 0;
+    });
+  };
+  window.addEventListener('popstate', onPopState);
+
   load();
+
+  page.cleanup = () => window.removeEventListener('popstate', onPopState);
 
   return page;
 }

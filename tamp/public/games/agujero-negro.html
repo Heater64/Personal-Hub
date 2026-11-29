@@ -120,6 +120,23 @@
             cursor: none;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--coral);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .size-indicator {
             max-width: 320px;
             margin: 12px auto 0;
@@ -527,6 +544,11 @@
                 padding-right: 8px;
             }
 
+            .game-topbar {
+                margin-left: -8px;
+                margin-right: -8px;
+            }
+
             .score-item .label {
                 font-size: 0.39rem;
             }
@@ -562,7 +584,7 @@
             <div class="size-label">Tamaño</div>
         </div>
 
-        <div class="controls-hint"><span class="desktop-hint">🖱️ Mueve el ratón · </span>🫳 Toca y arrastra <span class="desktop-hint">· </span>WASD / Flechas</div>
+        <div class="controls-hint"><span class="desktop-hint">🖱️ Mueve el ratón · </span>🫳 Toca y arrastra · Con el canvas enfocado: WASD o flechas · P pausa</div>
 
         <div class="actions">
             <button class="btn-ghost" id="pauseBtn" title="Pausar" aria-label="Pausar">⏸️ Pausa</button>
@@ -577,7 +599,7 @@
 
     <div class="toast" id="toast"></div>
 
-    <div class="game-message" id="gameMessage">
+        <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🕳️</div>
             <h2 id="msgTitle">¡Colapso gravitacional!</h2>
@@ -587,20 +609,23 @@
     </div>
 
     <!-- Pantalla de inicio -->
-    <div class="game-message" id="gameStart">
+    <div class="game-message" id="gameStart" role="dialog" aria-modal="true" aria-labelledby="gameStartTitle" aria-describedby="gameStartDescription">
         <div class="game-message-content">
             <div class="icon">🕳️</div>
-            <h2>Agujero Negro</h2>
-            <p>Absorbe objetos y crece. Mueve el agujero con el ratón, el dedo o las flechas.</p>
+            <h2 id="gameStartTitle">Agujero Negro</h2>
+            <p id="gameStartDescription">Absorbe objetos y crece. Mueve el agujero con el ratón o el dedo; con el canvas enfocado, usa WASD o las flechas. P pausa.</p>
             <button class="btn-primary" id="startBtn">▶ Jugar</button>
         </div>
     </div>
+
+    <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
     <script>
         (() => {
             'use strict';
 
             const canvas = document.getElementById('gameCanvas');
+            const gameSurface = document.querySelector('.game-container');
             const ctx = canvas.getContext('2d');
             const W = canvas.width, H = canvas.height;
 
@@ -722,6 +747,7 @@
                     maxObjects = Math.min(75, 40 + level * 4);
                     document.getElementById('levelDisplay').textContent = level;
                 }
+                announceGameStatus(`Masa ${score}. Nivel ${level}.`);
                 updateUI();
             }
 
@@ -974,9 +1000,15 @@
                     document.getElementById('msgTitle').textContent = recordBroken ? '¡Nuevo récord!' : '¡Agujero negro supermasivo!';
                     document.getElementById('msgText').innerHTML =
                         `Has absorbido todo a tu alrededor<br>Masa total: <strong>${score}</strong> · Nivel <strong>${level}</strong> · Récord: <strong>${highScore}</strong>`;
+                    gameSurface.inert = true;
                     document.getElementById('gameMessage').classList.add('show');
                     document.getElementById('msgBtn').textContent = '🔄 Volver a jugar';
+                    requestAnimationFrame(() => document.getElementById('msgBtn').focus({ preventScroll: true }));
                 }
+            }
+
+            function announceGameStatus(message) {
+                document.getElementById('gameAnnounce').textContent = message;
             }
 
             function showToast(text) {
@@ -1051,17 +1083,11 @@
 
             // Keyboard
             document.addEventListener('keydown', (e) => {
+                if (document.activeElement !== canvas) return;
                 const key = e.key.toLowerCase();
-                if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', ' '].includes(key) || e.key === ' ') {
+                if (e.repeat && key === 'p') return;
+                if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(key)) {
                     e.preventDefault();
-                }
-                if ((key === ' ' || key === 'enter') && document.getElementById('gameStart').classList.contains('show')) {
-                    document.getElementById('startBtn').click();
-                    return;
-                }
-                if (key === ' ' && gameOver) {
-                    document.getElementById('msgBtn').click();
-                    return;
                 }
                 if (key === 'p') { togglePause(); }
                 if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
@@ -1071,6 +1097,7 @@
             });
 
             document.addEventListener('keyup', (e) => {
+                if (document.activeElement !== canvas) return;
                 const key = e.key.toLowerCase();
                 delete keysPressed[key];
                 if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(key)) {
@@ -1078,11 +1105,20 @@
                 }
             });
 
+            canvas.addEventListener('blur', () => { keysPressed = {}; });
+
             // Buttons
-            document.getElementById('resetBtn').addEventListener('click', resetGame);
+            document.getElementById('resetBtn').addEventListener('click', () => {
+                resetGame();
+                canvas.focus({ preventScroll: true });
+                announceGameStatus('Partida reiniciada.');
+            });
             document.getElementById('msgBtn').addEventListener('click', () => {
                 document.getElementById('gameMessage').classList.remove('show');
+                gameSurface.inert = false;
                 resetGame();
+                canvas.focus({ preventScroll: true });
+                announceGameStatus('Partida reiniciada.');
             });
 
             function togglePause() {
@@ -1092,16 +1128,19 @@
                 btn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
                 btn.title = paused ? 'Reanudar' : 'Pausar';
                 btn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
+                announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             }
             document.getElementById('pauseBtn').addEventListener('click', togglePause);
             document.getElementById('startBtn').addEventListener('click', () => {
                 if (gameRunning) return;
                 document.getElementById('gameStart').classList.remove('show');
+                gameSurface.inert = false;
                 gameRunning = true;
                 gameOver = false;
                 paused = false;
                 document.getElementById('pauseBtn').disabled = false;
                 canvas.focus({ preventScroll: true });
+                announceGameStatus('Partida iniciada.');
             });
 
             // Auto-pausa al cambiar de pestaña/app (móvil)
@@ -1120,8 +1159,10 @@
             resetGame();
             // Espera al botón "Jugar" antes de arrancar
             gameRunning = false;
+            gameSurface.inert = true;
             document.getElementById('gameStart').classList.add('show');
             document.getElementById('pauseBtn').disabled = true;
+            document.getElementById('startBtn').focus({ preventScroll: true });
             requestAnimationFrame(gameLoop);
 
             window.resetGame = resetGame;

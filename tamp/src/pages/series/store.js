@@ -61,7 +61,16 @@ export const state = {
     error: '',
     items: [],
     requestId: 0,
-    timer: null
+    timer: null,
+    quick: 'todo',
+    collection: '',
+    filters: { genre: '', yearFrom: '', yearTo: '', rating: '', hideOwned: false, sort: 'popularity.desc' },
+    page: 1,
+    totalPages: 1,
+    shelves: {},
+    shelvesRequested: false,
+    shelfScroll: {},
+    scrollY: 0
   }
 };
 

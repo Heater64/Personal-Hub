@@ -287,15 +287,15 @@
         <div class="turn-chip" id="turnChip"><span class="turn-dot" id="turnDot"></span><span id="turnText">Colocando barcos</span></div>
         <div class="board-labels"><span class="own">Tus barcos</span><span>Disparos al rival</span></div>
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="860" height="430" tabindex="0" aria-label="Hundir la flota. Toca la cuadrícula derecha para disparar"></canvas>
+            <canvas id="gameCanvas" width="860" height="430" tabindex="0" aria-label="Hundir la flota. Con el tablero enfocado, R inicia una partida nueva; dispara con clic o toque"></canvas>
         </div>
         <div class="controls-hint" aria-label="Controles">
-            <span>Clic en la cuadrícula derecha para disparar · Acierto = repite turno · R nueva partida</span>
+            <span>Con el tablero enfocado: R nueva partida · Clic en la cuadrícula derecha para disparar · Acierto = repite turno</span>
         </div>
     </div>
 
     <!-- Pasar turno (hot-seat) -->
-    <div class="pass-overlay" id="passOverlay">
+    <div class="pass-overlay" id="passOverlay" role="dialog" aria-modal="true" aria-labelledby="passTitle">
         <div class="pass-card">
             <div class="icon">🤫</div>
             <h2 id="passTitle">Turno del Jugador 2</h2>
@@ -304,7 +304,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🎉</div>
             <h2 id="msgTitle">¡Gana el Jugador 1!</h2>
@@ -317,6 +317,10 @@
     (() => {
         'use strict';
         const canvas = document.getElementById('gameCanvas');
+        const gameContainer = document.querySelector('.game-container');
+        const passOverlay = document.getElementById('passOverlay');
+        const passBtn = document.getElementById('passBtn');
+        const msgBtn = document.getElementById('msgBtn');
         const ctx = canvas.getContext('2d');
         const N = 10, MARGIN = 10;
         const SHIPS = [5, 4, 3, 3, 2];
@@ -413,7 +417,8 @@
             phase = 'play';
             over = false;
             document.getElementById('gameMessage').classList.remove('show');
-            document.getElementById('passOverlay').classList.remove('show');
+            passOverlay.classList.remove('show');
+            gameContainer.inert = false;
             updateChip();
             updateShips();
             draw();
@@ -506,20 +511,33 @@
         function showPassOverlay() {
             if (over) return;
             document.getElementById('passTitle').textContent = `Turno del Jugador ${turn}`;
-            document.getElementById('passOverlay').classList.add('show');
+            gameContainer.inert = true;
+            passOverlay.classList.add('show');
+            passBtn.focus({ preventScroll: true });
         }
 
-        document.getElementById('passBtn').addEventListener('click', () => {
-            document.getElementById('passOverlay').classList.remove('show');
+        passOverlay.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                passBtn.focus();
+            }
+        });
+
+        passBtn.addEventListener('click', () => {
+            passOverlay.classList.remove('show');
+            gameContainer.inert = false;
             SFX.click();
+            canvas.focus({ preventScroll: true });
         });
 
         function showMessage(icon, title, text) {
             document.getElementById('msgIcon').textContent = icon;
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
-            document.getElementById('msgBtn').textContent = 'Jugar otra vez';
+            msgBtn.textContent = 'Jugar otra vez';
+            gameContainer.inert = true;
             document.getElementById('gameMessage').classList.add('show');
+            msgBtn.focus({ preventScroll: true });
         }
 
         function drawBoard(bx, by, cells, own) {
@@ -595,14 +613,12 @@
             if (cell) shoot(cell.r, cell.c);
         }, { passive: false });
 
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', resetGame);
+        msgBtn.addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); canvas.focus({ preventScroll: true }); });
+        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); canvas.focus({ preventScroll: true }); });
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
+            if (e.repeat) return;
             if (e.key === 'r' || e.key === 'R') resetGame();
-            if (e.key === 'Enter' && document.getElementById('passOverlay').classList.contains('show')) {
-                document.getElementById('passOverlay').classList.remove('show');
-                SFX.click();
-            }
         });
 
         document.getElementById('wins1Display').textContent = wins1;

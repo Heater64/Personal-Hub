@@ -1,12 +1,14 @@
 import { supabase } from './supabase.js';
 const DAY = 86400000;
 export function dateAt(month, number) {
-  return new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7))-1,number)).toISOString().slice(0,10);
+  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, number))
+    .toISOString()
+    .slice(0, 10);
 }
 export function occurs(row, day) {
   if (day < row.day || (row.until_day && day > row.until_day)) return false;
   if (day === row.day || row.frequency === 'daily') return true;
-  if (row.frequency === 'weekly') return (Date.parse(day)-Date.parse(row.day)) % (7*DAY) === 0;
+  if (row.frequency === 'weekly') return (Date.parse(day) - Date.parse(row.day)) % (7 * DAY) === 0;
   if (row.frequency === 'monthly') return day.slice(-2) === row.day.slice(-2);
   if (row.frequency === 'yearly') return day.slice(5) === row.day.slice(5);
   return false;
@@ -92,21 +94,33 @@ export async function supportsGiftOrganizer() {
 
 export async function entries(kind) {
   const rows = [];
-  for (let offset=0; ; offset+=500) {
-    const {data,error} = await supabase.from('tamp_entries').select('*').eq('kind',kind)
-      .order('day',{ascending:false}).order('id').range(offset,offset+499);
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase
+      .from('tamp_entries')
+      .select('*')
+      .eq('kind', kind)
+      .order('day', { ascending: false })
+      .order('id')
+      .range(offset, offset + 499);
     if (error) throw error;
     rows.push(...data);
-    if (data.length<500) return rows;
+    if (data.length < 500) return rows;
   }
 }
 export async function writeEntry(kind, values, original) {
-  const query = original ? supabase.from('tamp_entries').update(values)
-    .eq('kind',kind).eq('id',original.id).eq('updated_at',original.updated_at)
-    : supabase.from('tamp_entries').insert({...values,kind});
-  const {data,error} = await query.select('id').maybeSingle();
+  const query = original
+    ? supabase
+        .from('tamp_entries')
+        .update(values)
+        .eq('kind', kind)
+        .eq('id', original.id)
+        .eq('updated_at', original.updated_at)
+    : supabase.from('tamp_entries').insert({ ...values, kind });
+  const { data, error } = await query.select('*').maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error('El registro ha cambiado en otro dispositivo. Actualiza antes de editar.');
+  if (!data)
+    throw new Error('El registro ha cambiado en otro dispositivo. Actualiza antes de editar.');
+  return data;
 }
 /** Borrado definitivo de una sorpresa (política `tamp_entries_purge`). */
 export async function deleteEntryForever(kind, id) {
@@ -121,17 +135,26 @@ export async function deleteEntryForever(kind, id) {
   if (!data) throw new Error('No se pudo eliminar el registro');
 }
 
-export function nextEvent(rows,today) {
-  let best=null;
-  for (const row of rows.filter(r=>!r.removed_at && r.kind==='event')) {
-    const start=row.day>today?row.day:today;
-    const limit=row.frequency==='yearly'?1462:row.frequency==='monthly'?62:row.frequency==='weekly'?7:1;
-    for(let i=0;i<limit;i++){
-      const day=new Date(Date.parse(start)+i*DAY).toISOString().slice(0,10);
-      if ((row.until_day && day>row.until_day)||(best && day>=best.date)) break;
-      if (occurs(row,day)) { best={title:row.title,date:day,days:(Date.parse(day)-Date.parse(today))/DAY}; break; }
+export function nextEvent(rows, today) {
+  let best = null;
+  for (const row of rows.filter(r => !r.removed_at && r.kind === 'event')) {
+    const start = row.day > today ? row.day : today;
+    const limit =
+      row.frequency === 'yearly'
+        ? 1462
+        : row.frequency === 'monthly'
+          ? 62
+          : row.frequency === 'weekly'
+            ? 7
+            : 1;
+    for (let i = 0; i < limit; i++) {
+      const day = new Date(Date.parse(start) + i * DAY).toISOString().slice(0, 10);
+      if ((row.until_day && day > row.until_day) || (best && day >= best.date)) break;
+      if (occurs(row, day)) {
+        best = { title: row.title, date: day, days: (Date.parse(day) - Date.parse(today)) / DAY };
+        break;
+      }
     }
   }
   return best;
 }
-

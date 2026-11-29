@@ -16,7 +16,7 @@ import { noteNativeSession, supabase } from './supabase.js';
 import { userStore } from '../stores/user.store.js';
 
 const POLL_MS = 30000;
-const STALE_MS = 30 * 60000;
+const STALE_MS = 15 * 60000; // el latido nativo es cada 5 min
 
 const listeners = new Set();
 

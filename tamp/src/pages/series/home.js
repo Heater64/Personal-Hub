@@ -27,13 +27,7 @@ import {
 } from './cards.js';
 
 function statsHTML(stats, pendingCount) {
-  return `
-    <div class="sx-stats">
-      <div class="sx-stat"><strong>${stats.total}</strong><span>en la biblioteca</span></div>
-      <div class="sx-stat"><strong>${stats.inProgress}</strong><span>en curso</span></div>
-      <div class="sx-stat"><strong>${pendingCount}</strong><span>pendientes</span></div>
-    </div>
-  `;
+  return `<p class="sx-home-meta" data-home-stats>${stats.total} títulos <span aria-hidden="true">·</span> ${stats.inProgress} en curso <span aria-hidden="true">·</span> ${pendingCount} pendientes</p>`;
 }
 
 function watchingHTML(items) {
@@ -48,6 +42,43 @@ function watchingHTML(items) {
   return `<div class="sx-continue-list">${items.map(item => continueCardHTML(item)).join('')}</div>`;
 }
 
+function updateHomeProgress(root, itemId, ctx) {
+  const item = state.catalog.find(entry => entry.id === itemId);
+  const list = root.querySelector('.sx-continue-list');
+  if (!item || !list) return;
+
+  const existing = [...list.querySelectorAll('.sx-continue')].find(card => card.dataset.open === itemId);
+  const shouldShow = item.tipo === 'serie' && getItemStatus(item) === 'en_curso';
+  if (shouldShow && existing) existing.outerHTML = continueCardHTML(item);
+  else if (shouldShow) {
+    if (!list.querySelector('.sx-continue')) list.innerHTML = '';
+    list.insertAdjacentHTML('beforeend', continueCardHTML(item));
+  } else existing?.remove();
+
+  const section = root.querySelector('#sxWatchingHead')?.closest('.sx-section');
+  const count = section?.querySelector('.sx-section-count');
+  const currentCards = list.querySelectorAll('.sx-continue').length;
+  if (count) {
+    count.textContent = String(currentCards);
+    count.hidden = currentCards === 0;
+  }
+  if (!currentCards) {
+    list.innerHTML = emptyHTML({
+      title: 'Nada en marcha ahora mismo',
+      text: 'Cuando empieces una serie aparecerá aquí con su siguiente episodio.',
+      actionLabel: 'Ir a la biblioteca',
+      actionAttr: 'data-go="biblioteca"'
+    });
+    list.querySelector('[data-go]')?.addEventListener('click', () => ctx.goTab('biblioteca'));
+  }
+
+  const stats = getLibraryStats(state.catalog);
+  const statsNode = root.querySelector('[data-home-stats]');
+  if (statsNode) {
+    statsNode.innerHTML = `${stats.total} títulos <span aria-hidden="true">·</span> ${stats.inProgress} en curso <span aria-hidden="true">·</span> ${pendingTogether().length} pendientes`;
+  }
+}
+
 function togetherHTML(items) {
   if (!items.length) {
     return emptyHTML({
@@ -59,7 +90,7 @@ function togetherHTML(items) {
   }
   const visible = items.slice(0, 14);
   return `
-    <div class="sx-carousel">
+    <div class="sx-pending-grid">
       ${visible.map(item => pendingCardHTML(item)).join('')}
       ${items.length > visible.length ? `<button type="button" class="sx-pending sx-pending--all" data-pending-all>${icon('plus', 18)}<span>Ver los ${items.length}</span></button>` : ''}
     </div>
@@ -68,19 +99,21 @@ function togetherHTML(items) {
 
 function pickerHTML(items) {
   if (!items.length) {
-    return emptyHTML({
+    return `<div class="sx-picker"><div class="sx-picker-empty">${emptyHTML({
       title: 'No hay pendientes que sortear',
       text: 'Marca títulos como pendientes o añádelos a la lista compartida.'
-    });
+    })}</div></div>`;
   }
   return `
     <div class="sx-picker">
-      <div class="sx-seg" role="group" aria-label="Qué tipo de título elegir">
+      <div class="sx-picker-controls">
+        <div class="sx-seg" role="group" aria-label="Qué tipo de título elegir">
         <button type="button" class="is-on" data-pick-type="todo">Ambos</button>
         <button type="button" data-pick-type="serie">Series</button>
         <button type="button" data-pick-type="pelicula">Películas</button>
+        </div>
+        <button type="button" class="sx-btn sx-btn--primary" data-pick-random>${icon('spark', 16)} Elegir por nosotros</button>
       </div>
-      <button type="button" class="sx-btn sx-btn--primary" data-pick-random>${icon('spark', 16)} Elegir por nosotros</button>
       <div class="sx-pick-result" id="sxPickResult" aria-live="polite"></div>
     </div>
   `;
@@ -104,33 +137,32 @@ export function renderHome(root, ctx) {
     <div class="sx-home">
       <header class="sx-home-head">
         <div>
-          <p class="sx-kicker">Videoteca</p>
-          <h1 class="sx-title">Nuestra videoteca</h1>
+          <h1 class="sx-title">Videoteca</h1>
+          ${statsHTML(stats, pending.length)}
         </div>
         <div class="sx-head-actions">
           <button type="button" class="sx-icon-btn" data-focus-library aria-label="Buscar en la biblioteca">${icon('search', 18)}</button>
           ${isAdmin() ? `<button type="button" class="sx-icon-btn sx-icon-btn--accent" data-add-title aria-label="Añadir contenido">${icon('plus', 18)}</button>` : ''}
         </div>
       </header>
-      ${statsHTML(stats, pending.length)}
+      <div class="sx-series-nav" data-series-nav></div>
 
       <section class="sx-section" aria-labelledby="sxWatchingHead">
-        <div id="sxWatchingHead">${sectionHeadHTML('Estamos viendo', { count: watching.length, hint: 'Usa + y − para avanzar o retroceder un episodio.' })}</div>
+        <div id="sxWatchingHead">${sectionHeadHTML('Continuar viendo', { count: watching.length })}</div>
         ${watchingHTML(watching)}
       </section>
 
       <section class="sx-section">
         ${sectionHeadHTML('Para ver juntos', {
           count: pending.length,
-          actionLabel: pending.length ? 'Ver lista completa' : '',
-          actionAttr: 'data-pending-all',
-          hint: 'Pendientes que compartimos los dos.'
+          actionLabel: pending.length ? 'Ver todo' : '',
+          actionAttr: 'data-pending-all'
         })}
         ${togetherHTML(pending)}
       </section>
 
-      <section class="sx-section sx-section--plain">
-        ${sectionHeadHTML('¿Qué vemos hoy?', { hint: 'Deja que la videoteca decida por vosotros.' })}
+      <section class="sx-section sx-section--picker">
+        ${sectionHeadHTML('¿Qué vemos hoy?', { hint: 'Dejad que la videoteca elija.' })}
         ${pickerHTML(pending)}
       </section>
 
@@ -148,52 +180,54 @@ export function renderHome(root, ctx) {
   });
 
   // Sumar o restar un episodio con deshacer.
-  root.querySelectorAll('[data-watch-step]').forEach(button => {
-    button.addEventListener('click', event => {
-      event.stopPropagation();
-      const itemId = button.dataset.watchItem;
-      const delta = Number(button.dataset.watchStep) || 0;
-      const item = state.catalog.find(entry => entry.id === itemId);
-      if (!item || !delta) return;
-      const position = getProgressPosition(item);
-      const episode = delta > 0 ? position.next : position.current;
-      if (!episode) return;
-      const previous = getProgressEntry(itemId);
-      const result = bumpWatched(itemId, delta);
-      if (!result) return;
-      toast(`${episode.episodeTitle} ${delta > 0 ? 'visto' : 'desmarcado'}`, {
-        label: 'Deshacer',
-        fn: () => {
-          restoreProgress(itemId, previous);
-          ctx.refresh();
-        }
-      });
-      ctx.refresh();
+  root.addEventListener('click', event => {
+    const button = event.target.closest('[data-watch-step]');
+    if (!button || !root.contains(button)) return;
+    event.stopPropagation();
+    if (button.disabled) return;
+    const itemId = button.dataset.watchItem;
+    const delta = Number(button.dataset.watchStep) || 0;
+    const item = state.catalog.find(entry => entry.id === itemId);
+    if (!item || !delta) return;
+    const position = getProgressPosition(item);
+    const episode = delta > 0 ? position.next : position.current;
+    if (!episode) return;
+    const previous = getProgressEntry(itemId);
+    const result = bumpWatched(itemId, delta);
+    if (!result) return;
+    updateHomeProgress(root, itemId, ctx);
+    toast(`${episode.episodeTitle} ${delta > 0 ? 'visto' : 'desmarcado'}`, {
+      label: 'Deshacer',
+      fn: () => {
+        restoreProgress(itemId, previous);
+        updateHomeProgress(root, itemId, ctx);
+      }
     });
   });
 
-  // Abrir fichas (respeta botones internos).
-  root.querySelectorAll('[data-open]').forEach(element => {
-    const open = () => ctx.openDetail(element.dataset.open);
-    element.addEventListener('click', event => {
-      if (event.target.closest('button')) return;
-      open();
-    });
-    element.addEventListener('keydown', event => {
-      if (event.target.closest('button')) return;
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
-    });
-  });
-  root.querySelectorAll('[data-open-title]').forEach(button => {
-    button.addEventListener('click', () => ctx.openDetail(button.dataset.openTitle));
-  });
-
-  // Menú contextual desde «Estamos viendo».
-  root.querySelectorAll('[data-menu-item]').forEach(button => {
-    button.addEventListener('click', event => {
+  // Delegación para que las tarjetas de seguimiento puedan actualizarse sin
+  // volver a pintar la pantalla completa.
+  root.addEventListener('click', event => {
+    const titleButton = event.target.closest('[data-open-title]');
+    if (titleButton && root.contains(titleButton)) {
+      ctx.openDetail(titleButton.dataset.openTitle);
+      return;
+    }
+    const menuButton = event.target.closest('[data-menu-item]');
+    if (menuButton && root.contains(menuButton)) {
       event.stopPropagation();
-      ctx.openMenu(button.dataset.menuItem);
-    });
+      ctx.openMenu(menuButton.dataset.menuItem);
+      return;
+    }
+    const card = event.target.closest('[data-open]');
+    if (card && root.contains(card) && !event.target.closest('button')) ctx.openDetail(card.dataset.open);
+  });
+  root.addEventListener('keydown', event => {
+    const card = event.target.closest('[data-open]');
+    if (card && root.contains(card) && !event.target.closest('button') && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      ctx.openDetail(card.dataset.open);
+    }
   });
 
   // Pendientes

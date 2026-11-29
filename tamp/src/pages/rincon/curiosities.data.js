@@ -1,8 +1,8 @@
 /* ==========================================
-   Rincón — catálogos de Curiosidades
+   ARCHIVO INACTIVO — catálogos de Curiosidades
    Las tres colecciones (San Juan Pueblo, San Petersburgo y la Enciclopedia
    Gatuna) y los chips de filtro del buscador. Son dato puro: dependen de
-   rincon-data.js y no tocan el DOM.
+   rincon-data.js y no tocan el DOM. No importar desde el runtime de la app.
    ========================================== */
 
 import { SPB_DATA, CURIOSIDADES_DATA } from '../../services/rincon-data.js';

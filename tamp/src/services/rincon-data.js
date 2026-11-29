@@ -131,6 +131,7 @@ export const MEME_FOLDERS = {
   ]
 };
 
+// Datos estáticos conservados como archivo inactivo de Curiosidades.
 export const SPB_DATA = {
   intro: "San Juan Pueblo es una vibrante aldea del municipio de La Masica, en el departamento de Atlántida, Honduras. Situada entre Tela y La Ceiba, esta comunidad de aproximadamente 10,000–15,000 habitantes se fundó alrededor de 1881 y originalmente se llamaba 'San Juan Caite'. Hoy es un próspero centro comercial y agroindustrial, famoso por las aguas cristalinas del río San Juan, su espíritu resiliente y sus tradiciones hondureñas.",
   quickStats: [
@@ -172,7 +173,7 @@ export const SPB_DATA = {
 };
 
 /* ==========================================
-   CURIOSIDADES DATA
+   Archivo inactivo de contenido de Curiosidades
    San Juan Pueblo · San Petersburgo · Gatos
    ========================================== */
 
@@ -259,7 +260,7 @@ export const CURIOSIDADES_DATA = {
 };
 
 /* ==========================================
-   CURIOSIDADES EXTRA — contenido general (el que
+   Archivo inactivo — contenido general (el que
    alimenta "Añadido recientemente" y la búsqueda)
    ========================================== */
 

@@ -39,10 +39,9 @@ function check(name, fn) {
 
 // --- 1. Los modulos declarados existen y parsean -----------------------
 const modules = ['state.js', 'icons.js', 'media.data.js', 'sections.data.js',
-  'curiosities.data.js', 'landing.js', 'galeria.js', 'memes.js',
-  'curiosities.js', 'audios.js'];
+  'landing.js', 'galeria.js', 'memes.js', 'audios.js'];
 
-check('los 10 modulos existen', () => {
+check('los módulos de runtime existen', () => {
   const faltan = modules.filter((m) => !existsSync(ROOT + '/' + R + m));
   if (faltan.length) throw new Error('faltan: ' + faltan.join(', '));
   return `${modules.length} modulos`;
@@ -85,7 +84,7 @@ check('los modulos no se importan entre si de forma circular', () => {
     grafo[m] = Array.from(src.matchAll(/from\s+'\.\/([^']+)'/g)).map((x) => x[1]);
   }
   // Un modulo de datos no debe importar otro modulo de vista.
-  const datos = ['state.js', 'icons.js', 'media.data.js', 'sections.data.js', 'curiosities.data.js'];
+  const datos = ['state.js', 'icons.js', 'media.data.js', 'sections.data.js'];
   for (const d of datos) {
     const vistas = grafo[d].filter((t) => !datos.includes(t) && t !== 'songCovers.js');
     if (vistas.length) throw new Error(`${d} importa vistas: ${vistas.join(', ')}`);
@@ -110,7 +109,6 @@ check('cada modulo recibe por ctx lo que usa del core', () => {
     'landing.js': ['page', 'router', 'isAdmin'],
     'galeria.js': ['page', 'router', 'isAdmin'],
     'memes.js': ['page', 'router', 'isAdmin', 'galeria'],
-    'curiosities.js': ['page', 'router', 'isAdmin'],
     'audios.js': ['page', 'isAdmin'],
   };
   for (const [mod, props] of Object.entries(needs)) {
@@ -130,7 +128,7 @@ check('la API exportada por cada modulo cubre al orquestador', () => {
   // variable del orquestador -> modulo que tiene que exponer el metodo
   const modulos = {
     landing: 'landing.js', galeria: 'galeria.js', memes: 'memes.js',
-    curiosidades: 'curiosities.js', audios: 'audios.js',
+    audios: 'audios.js',
   };
   let total = 0;
   for (const [varName, file] of Object.entries(modulos)) {
@@ -160,18 +158,18 @@ check('SECTIONS: cada tarjeta tiene sus datos y vista previa', () => {
   const ids = [...cuerpo.matchAll(/id: '([a-z-]+)'/g)].map((m) => m[1]);
   // Audios y Minecraft viven dentro de Galería y Memes; Those Eyes, dentro de
   // Canciones. El Rincón solo enseña las tarjetas que no están en otro sitio.
-  for (const id of ['galeria-memes', 'juegos', 'curiosidades', 'canciones', 'series', 'ositos']) {
+  for (const id of ['galeria-memes', 'juegos', 'canciones', 'series', 'ositos']) {
     if (!ids.includes(id)) throw new Error(`falta la tarjeta ${id}`);
   }
   for (const id of ['audios', 'minecraft', 'thoseeyes']) {
     if (ids.includes(id)) throw new Error(`${id} no debería repetirse en el Rincón`);
   }
   const previews = (cuerpo.match(/getPreview\(\) \{/g) || []).length;
-  if (previews < 5) throw new Error(`solo ${previews} tarjetas con preview`);
+  if (previews < 4) throw new Error(`solo ${previews} tarjetas con preview`);
   // Y ninguna referencia suelta: estas seis rompieron al extraer el bloque
   // y nadie se dio cuenta hasta que se ejecuto getPreview().
   const cabecera = src.slice(0, src.indexOf('export const SECTIONS'));
-  for (const dep of ['getSongCovers', 'player', 'getContinueWatching', 'getCatalogSync', 'gameCover', 'SPB_IMG', 'GATO_IMG']) {
+  for (const dep of ['getSongCovers', 'player', 'getContinueWatching', 'getCatalogSync', 'gameCover']) {
     if (!cabecera.includes(dep)) throw new Error(`${dep} se usa pero no se importa`);
   }
   return `${ids.length} tarjetas, ${previews} con preview`;
@@ -179,7 +177,7 @@ check('SECTIONS: cada tarjeta tiene sus datos y vista previa', () => {
 
 check('las secciones del Rincón son las que no viven en otra sección', () => {
   const src = readFileSync(ROOT + '/' + R + 'sections.data.js', 'utf8');
-  for (const id of ['galeria-memes', 'juegos', 'curiosidades', 'canciones', 'series', 'ositos']) {
+  for (const id of ['galeria-memes', 'juegos', 'canciones', 'series', 'ositos']) {
     if (!src.includes(`id: '${id}'`)) throw new Error(`falta la seccion ${id}`);
   }
   return 'las 6 del Rincón';
@@ -201,18 +199,12 @@ check('el estado compartido arranca con los valores esperados', () => {
   return `carpeta=${state.galeriaFolder}`;
 });
 
-check('los catálogos de Curiosidades y Audios están completos', () => {
-  // Se comprueba sobre el texto: curiosities.data.js tira de Supabase y
-  // import.meta.env no existe en Node (el BUILD ya lo valida).
-  const src = readFileSync(ROOT + '/' + R + 'curiosities.data.js', 'utf8');
-  const meses = src.match(/export const MONTHS = \[([\s\S]*?)\];/);
-  if (!meses) throw new Error('sin MONTHS');
-  if ((meses[1].match(/'/g) || []).length / 2 !== 12) throw new Error('MONTHS != 12');
-  const cats = src.match(/export const CATEGORIES = \[([\s\S]*?)\n\];/);
-  if (!cats) throw new Error('sin CATEGORIES');
-  if ((cats[1].match(/id: '/g) || []).length !== 3) throw new Error('CATEGORIES != 3');
-  if (!/export const DISCO_CATEGORIES/.test(src)) throw new Error('sin DISCO_CATEGORIES');
-  return '3 colecciones, 8 chips, 12 meses';
+check('el catálogo de Curiosidades se conserva sin formar parte del runtime', () => {
+  const archive = ROOT + '/' + R + 'curiosities.data.js';
+  if (!existsSync(archive)) throw new Error('falta el archivo archivado');
+  const rincon = readFileSync(ROOT + '/' + RINCON, 'utf8');
+  if (/curiosities\.js|curiosidadTab|curioDetail/.test(rincon)) throw new Error('el runtime aún lo referencia');
+  return 'datos locales conservados y sin import de la app';
 });
 
 console.log(failed ? `\n${failed} comprobacion(es) fallida(s)` : '\nTodo verde');

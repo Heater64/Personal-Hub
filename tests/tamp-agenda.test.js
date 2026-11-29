@@ -257,8 +257,8 @@ test('Sentimientos permite varias emociones por estado y muestra la última del 
 
   assert.match(page, /selection = toggleMoodSelection\(selection, btn\.dataset\.mood\)/,
     'cada emoción se alterna sin borrar las demás');
-  assert.match(page, /selection = toggleMoodSelection\(selection, item\)/,
-    'la emoción escrita se suma a la selección');
+  assert.match(page, /selection = \[\.\.\.selection\.filter\(existing => existing\.id !== customMood\.id\), item\]/,
+    'la emoción escrita sustituye a la anterior sin desmarcarla');
   assert.match(page, /selection = selection\.filter\(item => item\.id !== customMood\.id\)/,
     'quitar la emoción escrita conserva las demás');
   assert.match(page, /Puedes marcar varias/,
@@ -306,7 +306,7 @@ test('Inicio usa la última emoción de la pareja y resuelve sus avatares privad
     'los estados de hoy deben priorizar el último registro de cada persona');
 });
 
-test('Rincón respeta sus accesos directos y no arrastra el detalle anterior de Curiosidades', async () => {
+test('Rincón conserva los accesos directos activos sin cargar funciones retiradas', async () => {
   const rincon = await read('tamp', 'src', 'pages', 'Rincon.js');
   const audios = await read('tamp', 'src', 'pages', 'rincon', 'audios.js');
 
@@ -314,10 +314,8 @@ test('Rincón respeta sus accesos directos y no arrastra el detalle anterior de 
     'el acceso directo desde Inicio debe poner Memes como vista activa');
   assert.match(rincon, /currentBase === '\/rincon' && state\.view === 'memes' \? 'memes'/,
     'la pestaña activa debe respetar tab=memes aunque la ruta base sea /rincon');
-  assert.match(rincon, /state\.curiosidadTab = 'landing';\s*state\.curioDetail = null;/,
-    'abrir Curiosidades como sección nueva debe limpiar un detalle viejo');
-  assert.match(rincon, /state\.curiosidadTab = router\.currentRoute\.query\.cat;\s*state\.curioDetail = null;/,
-    'los enlaces directos a una colección deben mostrar esa colección');
+  assert.doesNotMatch(rincon, /curiosities\.js|curiosidadTab|curioDetail/,
+    'el orquestador no debe cargar el módulo ni estado de la sección retirada');
   assert.match(audios, /state\.audiosError = 'No se pudieron cargar los audios/,
     'un fallo remoto debe quedar identificado para el usuario');
   assert.match(audios, /id="audiosRetryBtn"/,

@@ -15,6 +15,18 @@
         /* Conecta 4: tablero protagonista, HUD compacto, turno visible, móvil edge-to-edge */
         * { box-sizing: border-box; }
 
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         body {
             margin: 0;
             min-height: 100dvh;
@@ -264,11 +276,13 @@
         <div class="turn-chip" id="turnChip" aria-live="polite"><span class="turn-dot" id="turnDot"></span><span id="turnText">Turno del Jugador 1</span></div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="420" height="360" tabindex="0" aria-label="Tablero de Conecta 4. Toca una columna para soltar tu ficha"></canvas>
+            <canvas id="gameCanvas" width="420" height="360" tabindex="0" aria-label="Tablero de Conecta 4. Enfocado: 1 a 7 para soltar ficha, P o Escape para pausar, R para reiniciar. También puedes tocar una columna."></canvas>
         </div>
+        <p class="sr-only" id="moveAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p class="sr-only" id="boardDescription" role="region" aria-label="Estado actual del tablero"></p>
 
         <div class="controls-hint" aria-label="Controles">
-            <span>Toca una columna para soltar la ficha · 1–7 en el teclado · Juegan alternando</span>
+            <span>Con el tablero enfocado: 1–7 suelta ficha · P/Escape pausa · R reinicia · También puedes tocar una columna</span>
         </div>
 
         <div class="actions">
@@ -294,6 +308,9 @@
         const W = 420, H = 360, R = 24, MARGIN = 12;
 
         let board, turn, over, paused, wins1, wins2, draws;
+        let lastBoardDescription = '';
+        const moveAnnounce = document.getElementById('moveAnnounce');
+        const boardDescription = document.getElementById('boardDescription');
         const pauseBtn = document.getElementById('pauseBtn');
         wins1 = parseInt(localStorage.getItem('conecta4Wins1') || '0', 10);
         wins2 = parseInt(localStorage.getItem('conecta4Wins2') || '0', 10);
@@ -304,6 +321,7 @@
             turn = 1;
             over = false;
             paused = false;
+            moveAnnounce.textContent = 'Partida nueva. Turno del Jugador 1.';
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
             document.getElementById('gameMessage').classList.remove('show');
@@ -325,15 +343,21 @@
 
         function drop(col) {
             if (over || paused) return false;
-            if (board[0][col]) { SFX.click(); return false; }
+            if (board[0][col]) {
+                moveAnnounce.textContent = `La columna ${col + 1} está llena. Elige otra columna.`;
+                SFX.click();
+                return false;
+            }
             let row = ROWS - 1;
             while (row >= 0 && board[row][col]) row--;
             board[row][col] = turn;
+            moveAnnounce.textContent = `Jugador ${turn} coloca una ficha en la columna ${col + 1}, fila ${row + 1}.`;
             SFX.point();
             buzz(10);
             draw();
             if (checkWin(row, col)) {
                 over = true;
+                moveAnnounce.textContent = `¡Jugador ${turn} ha ganado!`;
                 if (turn === 1) { wins1++; localStorage.setItem('conecta4Wins1', wins1); } else { wins2++; localStorage.setItem('conecta4Wins2', wins2); }
                 SFX.win();
                 buzz([30, 20, 30, 20, 60]);
@@ -342,6 +366,7 @@
                 showMessage('🎉', `¡Gana el Jugador ${turn}!`, `Jugador 1: ${wins1} · Jugador 2: ${wins2} · Empates: ${draws}`);
             } else if (board.every(r => r.every(c => c))) {
                 over = true;
+                moveAnnounce.textContent = 'La partida termina en empate.';
                 draws++; localStorage.setItem('conecta4Draws', draws);
                 document.getElementById('drawsDisplay').textContent = draws;
                 updateChip();
@@ -388,6 +413,14 @@
                 ctx.fillStyle = board[r][c] === 1 ? '#ef4444' : board[r][c] === 2 ? '#facc15' : 'rgba(255,255,255,0.07)';
                 ctx.fill();
                 if (!board[r][c]) { ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.stroke(); }
+            }
+            const description = board.map((row, r) => {
+                const cells = row.map((player, c) => `columna ${c + 1}: ${player === 1 ? 'jugador 1, ficha roja' : player === 2 ? 'jugador 2, ficha amarilla' : 'vacía'}`);
+                return `Fila ${r + 1}, de arriba abajo: ${cells.join(', ')}.`;
+            }).join(' ');
+            if (description !== lastBoardDescription) {
+                boardDescription.textContent = description;
+                lastBoardDescription = description;
             }
             // indicador de columna (turno)
             ctx.fillStyle = turn === 1 ? 'rgba(239,68,68,0.25)' : 'rgba(250,204,21,0.25)';
@@ -436,6 +469,8 @@
         pauseBtn.addEventListener('click', togglePause);
         document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
+            if (e.repeat) return;
             if (e.key === 'r' || e.key === 'R') resetGame();
             if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
             if (e.key >= '1' && e.key <= '7') { const c = parseInt(e.key, 10) - 1; drop(c); }

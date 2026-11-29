@@ -32,7 +32,7 @@
             grid-template-areas: "copy toolbar" "subtitle subtitle";
             align-items: center;
             gap: 4px 14px;
-            margin: 0 auto 15px;
+            margin: 12px auto 15px;
             text-align: left;
         }
 
@@ -120,6 +120,23 @@
             cursor: pointer;
         }
 
+        #gameCanvas:focus-visible {
+            outline: 3px solid var(--coral);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 420px);
             margin: 10px auto 0;
@@ -153,7 +170,7 @@
 
             .game-header {
                 grid-template-columns: 1fr auto;
-                margin-bottom: 10px;
+                margin: 0 auto 10px;
                 text-align: center;
             }
 
@@ -230,19 +247,20 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="400" height="600" tabindex="0" aria-label="Flappy. Espacio, clic o toque para volar"></canvas>
+            <canvas id="gameCanvas" width="400" height="600" tabindex="0" aria-label="Flappy. Enfoca el tablero y usa Espacio o Flecha arriba para volar"></canvas>
         </div>
 
         <div class="controls-hint" aria-label="Controles">
-            <span>Espacio, clic o toque para volar · P pausa</span>
+            <span>Con el tablero enfocado: Espacio/Flecha arriba vuelan · P/Escape pausa · Clic o toque en el tablero para volar</span>
         </div>
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
         <div class="actions">
             <button class="btn-primary" id="resetBtn">🔄 Reiniciar</button>
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">¡Game Over!</h2>
@@ -251,10 +269,12 @@
         </div>
     </div>
 
+    <script src="flappy-physics.js"></script>
     <script>
     (() => {
         'use strict';
         const canvas = document.getElementById('gameCanvas');
+        const gameAnnounce = document.getElementById('gameAnnounce');
         const ctx = canvas.getContext('2d');
         const W = 400, H = 600;
 
@@ -267,19 +287,25 @@
         highScore = parseInt(localStorage.getItem('flappyHighScore') || '0', 10);
         document.getElementById('highScoreDisplay').textContent = highScore;
 
+        function announceGameStatus(message) {
+            gameAnnounce.textContent = message;
+        }
+
         function resetGame() {
             bird = { y: H / 2, vy: 0, r: 15 };
             pipes = [];
             score = 0;
-            running = true;
+            running = false;
             paused = false;
             gameOver = false;
             groundY = H - 80;
             frame = 0;
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
+            pauseBtn.disabled = true;
             document.getElementById('gameMessage').classList.remove('show');
             updateUI();
+            announceGameStatus('Partida nueva. Usa Espacio o Flecha arriba para volar.');
         }
 
         function flap() {
@@ -289,7 +315,7 @@
         }
 
         function spawnPipe() {
-            const gapY = 120 + Math.random() * (H - groundY - 300);
+            const gapY = FlappyPhysics.gapTop(Math.random(), groundY, PIPE_GAP);
             pipes.push({ x: W, top: gapY, passed: false });
         }
 
@@ -318,6 +344,7 @@
                         SFX.record();
                     }
                     updateUI();
+                    announceGameStatus(`Punto. Puntuación: ${score}. Récord: ${highScore}.`);
                 }
             }
 
@@ -332,6 +359,7 @@
 
         function die() {
             gameOver = true;
+            pauseBtn.disabled = true;
             SFX.lose();
             buzz([60, 40, 60]);
             const record = score > 0 && score >= highScore;
@@ -343,7 +371,13 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = 'Reintentar';
-            document.getElementById('gameMessage').classList.add('show');
+            const gameMessage = document.getElementById('gameMessage');
+            gameMessage.classList.add('show');
+            requestAnimationFrame(() => {
+                if (gameMessage.classList.contains('show')) {
+                    document.getElementById('msgBtn').focus({ preventScroll: true });
+                }
+            });
         }
 
         function updateUI() {
@@ -422,22 +456,49 @@
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             SFX.pause();
             draw();
         }
 
         pauseBtn.addEventListener('click', togglePause);
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
+        document.getElementById('msgBtn').addEventListener('click', () => {
+            document.getElementById('gameMessage').classList.remove('show');
+            resetGame();
+            canvas.focus({ preventScroll: true });
+        });
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            resetGame();
+            SFX.click();
+            canvas.focus({ preventScroll: true });
+        });
 
         const doFlap = (e) => {
             if (e) e.preventDefault();
-            if (!running) { running = true; return; }
+            if (gameOver || paused) return;
+            if (!running) {
+                running = true;
+                pauseBtn.disabled = false;
+                announceGameStatus('Partida iniciada.');
+            }
             flap();
         };
         document.addEventListener('keydown', (e) => {
-            if (e.key === ' ' || e.key === 'Space' || e.key === 'ArrowUp') { e.preventDefault(); doFlap(); }
-            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
+            const gameMessage = document.getElementById('gameMessage');
+            if (e.key === 'Escape' && gameMessage.classList.contains('show')) {
+                gameMessage.classList.remove('show');
+                document.getElementById('resetBtn').focus({ preventScroll: true });
+                return;
+            }
+            if (document.activeElement !== canvas) return;
+            if (e.key === ' ' || e.key === 'Space' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                doFlap();
+            }
+            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+                e.preventDefault();
+                togglePause();
+            }
         });
         canvas.addEventListener('click', doFlap);
         canvas.addEventListener('touchstart', doFlap, { passive: false });

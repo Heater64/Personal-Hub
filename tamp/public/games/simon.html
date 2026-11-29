@@ -120,6 +120,23 @@
             touch-action: manipulation;
         }
 
+        #gameCanvas:focus-visible {
+            outline: 3px solid var(--accent-gold, #ffd166);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 480px);
             margin: 10px auto 0;
@@ -205,15 +222,17 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="380" height="380" tabindex="0" aria-label="Simon Dice. Mira la secuencia y repítela tocando los colores"></canvas>
+            <canvas id="gameCanvas" width="380" height="380" tabindex="0" aria-label="Simon Dice. Enfocado: teclas 1 a 4 para repetir colores y R para reiniciar. También puedes pulsar los cuadrantes."></canvas>
         </div>
 
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>Mira la secuencia y repítela tocando los colores · R reiniciar</span>
+            <span>Con el tablero enfocado: 1–4 (rojo, azul, verde, amarillo) · R reinicia · Repite la secuencia</span>
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">Has perdido</h2>
@@ -237,6 +256,11 @@
         ];
 
         let sequence, playerIdx, round, highScore, playing, inputLocked, animId, lastTime, gameOver, flashIdx, flashUntil;
+        const gameAnnounce = document.getElementById('gameAnnounce');
+
+        function announceGameStatus(label) {
+            gameAnnounce.textContent = `${label}. Ronda: ${round}. Récord: ${highScore}.`;
+        }
 
         highScore = parseInt(localStorage.getItem('simonHighScore') || '0', 10);
         document.getElementById('highScoreDisplay').textContent = highScore;
@@ -249,6 +273,7 @@
             gameOver = false;
             document.getElementById('gameMessage').classList.remove('show');
             updateUI();
+            announceGameStatus('Partida reiniciada');
             setTimeout(nextRound, 800);
         }
 
@@ -259,6 +284,7 @@
             playerIdx = 0;
             inputLocked = true;
             updateUI();
+            announceGameStatus(`Ronda ${round}: observa la secuencia`);
             setTimeout(playSequence, 500);
         }
 
@@ -270,9 +296,10 @@
                 flashIdx = sequence[i];
                 flashUntil = performance.now() + 420;
                 playTone(sequence[i]);
+                gameAnnounce.textContent = `Observa: ${COLORS[sequence[i]].name}`;
                 i++;
-                if (i < sequence.length) setTimeout(step, 520);
-                else setTimeout(() => { inputLocked = false; }, 600);
+                if (i < sequence.length) setTimeout(step, 900);
+                else setTimeout(() => { inputLocked = false; announceGameStatus(`Tu turno. Repite la secuencia de ${sequence.length} colores`); }, 900);
             };
             setTimeout(step, 200);
         }
@@ -294,10 +321,12 @@
             }
             SFX.point();
             playerIdx++;
+            announceGameStatus(`Correcto: ${playerIdx} de ${sequence.length}`);
             if (playerIdx >= sequence.length) {
                 inputLocked = true;
                 SFX.win();
                 buzz(20);
+                announceGameStatus('Secuencia correcta');
                 if (round > highScore) {
                     highScore = round;
                     localStorage.setItem('simonHighScore', highScore);
@@ -313,6 +342,7 @@
             inputLocked = true;
             SFX.lose();
             buzz([60, 40, 60]);
+            announceGameStatus('Has perdido');
             const record = round > highScore;
             showMessage(record ? '🏆' : '💀', record ? '¡Nuevo récord!' : 'Has perdido', `Ronda: ${round} · Récord: ${highScore}`);
         }
@@ -401,11 +431,13 @@
             press((((Math.floor(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 2)) % 4) + 4) % 4));
         }, { passive: false });
 
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', resetGame);
+        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); canvas.focus({ preventScroll: true }); });
+        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); canvas.focus({ preventScroll: true }); });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'r' || e.key === 'R') resetGame();
+            if (document.activeElement !== canvas) return;
             const map = { '1': 0, '2': 1, '3': 2, '4': 3 };
+            if (e.repeat && ((e.key === 'r' || e.key === 'R') || map[e.key] !== undefined)) return;
+            if (e.key === 'r' || e.key === 'R') { resetGame(); return; }
             if (map[e.key] !== undefined) press(map[e.key]);
         });
 

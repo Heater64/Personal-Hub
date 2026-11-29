@@ -250,7 +250,7 @@ test('el cliente sube sus ajustes y los une por marca de tiempo', async () => {
 
   // Y se sincroniza al entrar, ANTES de pasarle el silencio al service worker.
   const app = await readFile(hub('src', 'components', 'App.js'), 'utf8');
-  assert.match(app, /syncNotifPrefs\(\)\.finally\(\(\) => syncReminderState\(\)\)/);
+  assert.match(app, /runtime\.notifications\.syncNotifPrefs\(\)\.finally\(\(\) => runtime\.notifications\.syncReminderState\(\)\)/);
 });
 
 test('el perfil ofrece recordatorios y deja claro que no hay horario de silencio', async () => {

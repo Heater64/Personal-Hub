@@ -206,7 +206,10 @@ export function restoreTabScroll(path) {
   window.addEventListener('wheel', stop, { passive: true, once: true });
   window.addEventListener('touchstart', stop, { passive: true, once: true });
   window.addEventListener('keydown', stop, { once: true });
-  step();
+  // No aplicar aquí: las páginas llaman a este helper durante su factory,
+  // antes de que el router reemplace el contenido y ejecute _applyScroll().
+  // La primera pasada del intervalo ocurre después del montaje y evita que
+  // esa restauración temprana se marque como completa antes del reset del router.
 }
 
 /**

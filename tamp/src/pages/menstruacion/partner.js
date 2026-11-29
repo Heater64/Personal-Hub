@@ -1,245 +1,90 @@
 /* ==========================================
-   Menstruación — Vista de pareja
-   Solo lo que ella ha autorizado. El filtrado ocurre en el servidor
-   (cycle_partner_snapshot); aquí no se recibe nada de más.
+   Menstruación — resumen de pareja
+   Solo representa las claves que el servidor devuelve como autorizadas.
    ========================================== */
 
 import { icon } from '../../components/ui.js';
 import { escapeHtml } from '../../utils/escape.js';
-import { computeCycle, periodDurations } from '../../utils/cycleMath.js';
-import { flowLabel, SLEEP_LABELS } from '../../data/cycle.data.js';
-import {
-  badge,
-  emptyHtml,
-  fmtDay,
-  sectionTitle,
-  phaseEmoji,
-  symptomChip,
-  FLOW_EMOJI,
-} from './shared.js';
+import { flowLabel, sleepLabel, symptomLabel, moodById } from '../../data/cycle.data.js';
+import { emptyHtml, fmtDay, sectionTitle, FLOW_EMOJI } from './shared.js';
 
-function kpi(emoji, label, value, hint = '') {
-  return `
-    <article class="cy-kpi cy-kpi--partner">
-      <span class="cy-kpi__emoji" aria-hidden="true">${emoji}</span>
-      <span class="cy-kpi-label">${escapeHtml(label)}</span>
-      <span class="cy-kpi-value">${escapeHtml(value)}</span>
-      ${hint ? `<span class="cy-kpi-hint">${escapeHtml(hint)}</span>` : ''}
-    </article>
-  `;
+function shortSymptoms(log) {
+  const symptoms = (log.symptoms || []).map(symptomLabel);
+  const visible = symptoms.slice(0, 4).map(label => `<span class="cy-chip cy-chip--symptom">${escapeHtml(label)}</span>`);
+  if (symptoms.length > 4) visible.push(`<span class="cy-chip cy-chip--more">+${symptoms.length - 4}</span>`);
+  return visible.join('');
 }
 
-/** Días que duró (o lleva) una menstruación. */
-function durationOf(period, today) {
-  return periodDurations([period], today)[0] ?? null;
+function logTags(log, fields) {
+  const tags = [];
+  if (fields.has('period') && log.flow) tags.push(`<span class="cy-chip cy-chip--flow">${FLOW_EMOJI[log.flow] || '◉'} ${escapeHtml(flowLabel(log.flow))}</span>`);
+  if (fields.has('period') && log.spotting) tags.push('<span class="cy-chip cy-chip--flow">◌ Manchado</span>');
+  if (fields.has('symptoms')) tags.push(shortSymptoms(log));
+  if (fields.has('mood')) tags.push((log.mood || []).map(id => `<span class="cy-chip cy-chip--mood">${escapeHtml(moodById(id).label)}</span>`));
+  if (fields.has('sleep_quality') && log.sleep_quality != null) tags.push(`<span class="cy-chip cy-chip--sleep">Sueño · ${escapeHtml(sleepLabel(log.sleep_quality))}</span>`);
+  return tags.flat().filter(Boolean).join('');
 }
 
 export function renderPartner(ctx) {
   const snapshot = ctx.snapshot || { shared: false };
-
   if (!snapshot.shared) {
     return `
       <section class="cy-section">
         ${emptyHtml({
           iconHtml: icon('lock', 24),
-          title: 'Ahora mismo no se comparte nada',
+          title: 'Ahora mismo no se comparte información',
           text: snapshot.unavailable
-            ? 'No se pudo consultar el permiso. Si acabas de activarlo, espera un momento y vuelve a intentarlo.'
-            : 'Esta vista solo muestra lo que ella decida compartir desde Ajustes → Compartir. Nada se comparte por defecto y se puede revocar en cualquier momento.',
+            ? 'No se pudo consultar el permiso. Vuelve a intentarlo más tarde.'
+            : 'Esta pantalla solo muestra lo que ella ha decidido compartir. La información puede retirarse cuando quiera.',
         })}
       </section>
-      <p class="cy-hint cy-hint--center">Los registros siguen siendo suyos: esta vista nunca permite editarlos.</p>
+      <p class="cy-hint cy-hint--center">Sus registros son privados y esta vista no permite editarlos.</p>
     `;
   }
 
   const fields = new Set(snapshot.fields || []);
-  const cycle = computeCycle({
-    periods: snapshot.periods || [],
-    settings: snapshot.settings || {},
-    today: ctx.today,
-  });
+  const cycle = snapshot.cycle || {};
   const logs = snapshot.logs || [];
-  const recentLogs = logs.slice(0, 7);
-  const periods = (snapshot.periods || []).filter(period => period?.start_date).slice(0, 5);
+  const periods = snapshot.periods || [];
+  const hasSharedField = [...fields].some(field => field !== 'stats' || snapshot.stats);
+  const todayLog = logs.find(log => log.log_date === ctx.today);
+  const historyLogs = logs.slice(0, 3);
+  const cycleCards = [];
 
-  // Resumen: solo con los datos que ella ha dejado ver.
-  const heroMeta = [
-    fields.has('cycle_day') && cycle.cycleDay
-      ? cycle.isOverdue ? `Día ${cycle.cycleDay} · estimación superada` : `Día ${cycle.cycleDay} de ~${cycle.avgCycle}`
-      : '',
-    fields.has('next_period') && cycle.nextStart
-      ? cycle.isOverdue
-        ? `${cycle.daysLate} día${cycle.daysLate === 1 ? '' : 's'} de retraso · nueva estimación ${fmtDay(cycle.nextStart)}`
-        : `Próxima: ${fmtDay(cycle.nextStart)}`
-      : '',
-  ].filter(Boolean);
-  const showHero = fields.has('cycle_status') || heroMeta.length > 0;
+  if (fields.has('cycle_status') && cycle.phase?.label) {
+    cycleCards.push(`<article class="cy-partner-value"><span class="cy-partner-value__icon">${icon('droplet', 18)}</span><span><small>Estado del ciclo</small><b>${escapeHtml(cycle.phase.label)}</b><em>${escapeHtml(cycle.phase.hint || 'Información compartida por ella.')}</em></span></article>`);
+  }
+  if (fields.has('cycle_day') && cycle.cycleDay != null) {
+    cycleCards.push(`<article class="cy-partner-value"><span class="cy-partner-value__icon">${icon('calendar', 18)}</span><span><small>Día del ciclo</small><b>Día ${Number(cycle.cycleDay)}</b></span></article>`);
+  }
+  if (fields.has('next_period') && cycle.nextStart) {
+    const timing = cycle.isOverdue
+      ? `La fecha estimada anterior pasó hace ${Number(cycle.daysLate)} días; la nueva fecha también es orientativa.`
+      : cycle.daysUntilNext === 0 ? 'Estimación para hoy' : `En ${Number(cycle.daysUntilNext)} días, según sus registros.`;
+    cycleCards.push(`<article class="cy-partner-value"><span class="cy-partner-value__icon">${icon('calendar', 18)}</span><span><small>Próxima menstruación estimada</small><b>${escapeHtml(fmtDay(cycle.nextStart))}</b><em>${escapeHtml(timing)}</em></span></article>`);
+  }
+
+  const dailyFields = [];
+  if (todayLog && fields.has('symptoms') && todayLog.symptoms?.length) dailyFields.push(shortSymptoms(todayLog));
+  if (todayLog && fields.has('period') && (todayLog.flow || todayLog.spotting)) dailyFields.push(logTags(todayLog, new Set(['period'])));
+  if (todayLog && fields.has('mood') && todayLog.mood?.length) dailyFields.push(logTags(todayLog, new Set(['mood'])));
+  if (todayLog && fields.has('sleep_quality') && todayLog.sleep_quality != null) dailyFields.push(logTags(todayLog, new Set(['sleep_quality'])));
+  if (todayLog && fields.has('notes') && todayLog.notes) dailyFields.push(`<p class="cy-partner-note">${escapeHtml(todayLog.notes)}</p>`);
 
   return `
-    ${
-      snapshot.support_message
-        ? `
-      <section class="card cy-support">
-        <span class="cy-support-label">💌 Su mensaje para ti</span>
-        <p>“${escapeHtml(snapshot.support_message)}”</p>
-      </section>
-    `
-        : ''
-    }
-
-    ${
-      showHero
-        ? `
-      <section class="cy-partner-hero">
-        <span class="cy-partner-hero__emoji" aria-hidden="true">${phaseEmoji(cycle.phase.id)}</span>
-        <div class="cy-partner-hero__body">
-          ${fields.has('cycle_status') ? `<b>${escapeHtml(cycle.phase.label)}</b>` : '<b>Su ciclo, de un vistazo</b>'}
-          ${heroMeta.length ? `<span class="cy-partner-hero__meta">${escapeHtml(heroMeta.join(' · '))}</span>` : ''}
-        </div>
-      </section>
-    `
-        : ''
-    }
-
-    <section class="cy-section">
-      <div class="cy-section-head">
-        ${sectionTitle('📊', 'Lo que comparte contigo')}
-        <button type="button" class="btn btn--ghost" data-refresh>${icon('clock', 16)} Actualizar</button>
-      </div>
-
-      <div class="cy-kpis">
-        ${
-          fields.has('next_period') && cycle.nextStart
-            ? kpi(
-                '📆',
-                'Próxima menstruación',
-                cycle.isOverdue ? `${cycle.daysLate} día${cycle.daysLate === 1 ? '' : 's'}` : fmtDay(cycle.nextStart),
-                cycle.isOverdue
-                  ? `de retraso · nueva estimación ${fmtDay(cycle.nextStart)}`
-                  : cycle.daysUntilNext === 0
-                    ? 'estimada hoy'
-                    : `en ${cycle.daysUntilNext} día${cycle.daysUntilNext === 1 ? '' : 's'}`
-              )
-            : ''
-        }
-        ${fields.has('cycle_status') ? kpi(phaseEmoji(cycle.phase.id), 'Estado del ciclo', cycle.phase.label, 'estimado') : ''}
-        ${
-          fields.has('cycle_day') && cycle.cycleDay
-            ? kpi('🔄', 'Día del ciclo', String(cycle.cycleDay), cycle.isOverdue ? 'estimación media superada' : `de ~${cycle.avgCycle}`)
-            : ''
-        }
-        ${fields.has('stats') ? kpi('📈', 'Ciclos registrados', String(cycle.cycle.count), 'según sus registros') : ''}
-      </div>
-
-      ${fields.has('next_period') ? `<p class="cy-hint">Las fechas son estimaciones calculadas con su historial. No son una certeza ni un método anticonceptivo.</p>` : ''}
-    </section>
-
-    ${
-      fields.has('period')
-        ? `
-      <section class="cy-section">
-        ${sectionTitle('🩸', 'Menstruaciones registradas')}
-        ${
-          periods.length
-            ? `<ul class="cy-periods">${periods
-                .map(period => {
-                  const days = durationOf(period, ctx.today);
-                  const open = !period.end_date;
-                  const duration = days == null ? 'Duración por revisar' : `${days} ${days === 1 ? 'día' : 'días'}${open ? ' · sigue' : ''}`;
-                  return `
-              <li class="cy-period${open ? ' is-current' : ''}">
-                <span class="cy-period__ic" aria-hidden="true">${open ? '🩸' : '🌸'}</span>
-                <span class="cy-period__body">
-                  <b>${escapeHtml(fmtDay(period.start_date))}${period.end_date ? ` → ${escapeHtml(fmtDay(period.end_date))}` : ''}</b>
-                  <small>${escapeHtml(duration)}</small>
-                </span>
-                ${days == null ? badge('Revisar', 'log') : open ? badge('En curso', 'log') : badge('Registrado', 'period')}
-              </li>`;
-                })
-                .join('')}</ul>`
-            : '<p class="cy-muted">Todavía no hay menstruaciones registradas.</p>'
-        }
-      </section>
-    `
-        : ''
-    }
-
-    ${
-      fields.has('symptoms') || fields.has('notes') || fields.has('sleep_quality')
-        ? `
-      <section class="cy-section">
-        ${sectionTitle('🗓️', 'Últimos días')}
-        ${
-          recentLogs.length
-            ? `
-          <ul class="cy-timeline">
-            ${recentLogs
-              .map(log => {
-                const tags = [];
-                if (fields.has('period') && log.flow) {
-                  tags.push(
-                    `<span class="cy-tag cy-tag--flow">${FLOW_EMOJI[log.flow] || '🩸'} ${escapeHtml(flowLabel(log.flow))}</span>`
-                  );
-                }
-                if (fields.has('period') && log.spotting) {
-                  tags.push('<span class="cy-tag cy-tag--spot">🩹 Manchado</span>');
-                }
-                if (fields.has('symptoms')) {
-                  for (const id of log.symptoms || []) {
-                    const symptom = symptomChip(id);
-                    tags.push(`<span class="cy-tag cy-tag--symptom">${symptom.emoji} ${escapeHtml(symptom.label)}</span>`);
-                  }
-                }
-                if (fields.has('sleep_quality') && log.sleep_quality != null) {
-                  tags.push(`<span class="cy-tag cy-tag--sleep">😴 Sueño: ${escapeHtml(SLEEP_LABELS[log.sleep_quality] || 'Registrado')}</span>`);
-                }
-                return `
-              <li class="cy-day-card">
-                <span class="cy-day-card__date">${escapeHtml(fmtDay(log.log_date))}</span>
-                <span class="cy-day-card__tags">
-                  ${tags.join('') || '<span class="cy-tag cy-tag--empty">Sin datos</span>'}
-                </span>
-                ${fields.has('notes') && log.notes ? `<p class="cy-day-card__note">📝 ${escapeHtml(log.notes)}</p>` : ''}
-              </li>`;
-              })
-              .join('')}
-          </ul>
-        `
-            : '<p class="cy-muted">No hay días registrados en el periodo compartido.</p>'
-        }
-      </section>
-    `
-        : ''
-    }
-
-    ${
-      fields.has('stats')
-        ? `
-      <section class="cy-section">
-        ${sectionTitle('📐', 'Sus medias')}
-        <div class="cy-kpis cy-kpis--three">
-          ${kpi('🔄', 'Ciclo', `${cycle.avgCycle} d`, 'duración media')}
-          ${kpi('🩸', 'Regla', `${cycle.avgPeriod} d`, 'duración media')}
-          ${kpi(
-            '🎯',
-            'Fiabilidad',
-            // «Estimación moderada» no cabe en una tarjeta estrecha: la
-            // palabra se partía por la mitad. El matiz va en la nota.
-            { high: 'Alta', medium: 'Media', low: 'Baja' }[cycle.confidence.level] || '—',
-            `${cycle.confidence.label} · ${cycle.confidence.cycles} ciclos`
-          )}
-        </div>
-      </section>
-    `
-        : ''
-    }
-
-    <p class="cy-hint cy-hint--center">Ella controla qué ves y puede quitarte el acceso cuando quiera. Esta vista no permite modificar nada.</p>
+    <div class="cy-partner-layout">
+      ${snapshot.support_message ? `<section class="card cy-support"><span class="cy-support-label">Un mensaje para ti</span><p>“${escapeHtml(snapshot.support_message)}”</p></section>` : ''}
+      ${hasSharedField ? `<section class="cy-section cy-partner-overview"><div class="cy-section-head">${sectionTitle('♡', 'Lo que comparte contigo')}<button type="button" class="btn btn--ghost" data-refresh>${icon('refresh', 16)} Actualizar</button></div>${cycleCards.length ? `<div class="cy-partner-values">${cycleCards.join('')}</div>` : ''}${fields.has('next_period') && cycle.nextStart ? '<p class="cy-hint">La fecha es una estimación basada en sus registros; no confirma ovulación ni sirve como método anticonceptivo.</p>' : ''}</section>` : `<section class="cy-section">${emptyHtml({ iconHtml: icon('lock', 24), title: 'No hay campos seleccionados', text: 'El acceso está activo, pero ella no ha marcado información para mostrar.' })}</section>`}
+      ${fields.has('symptoms') || fields.has('period') || fields.has('mood') || fields.has('sleep_quality') || fields.has('notes') ? `<section class="cy-section cy-partner-today">${sectionTitle('◷', 'Cómo se encuentra hoy')}${dailyFields.length ? `<div class="cy-partner-today__content">${dailyFields.join('')}</div>` : '<p class="cy-muted">No hay información compartida para hoy.</p>'}</section>` : ''}
+      <section class="card cy-support-guide"><b>Pequeñas formas de acompañar</b><p>Pregúntale qué necesita, escucha y respeta si prefiere descansar o tener un rato para ella.</p></section>
+      ${fields.has('period') && periods.length ? `<details class="cy-partner-history"><summary>${icon('archive', 17)} Menstruaciones compartidas <span>${periods.length}</span></summary><ul class="cy-periods">${periods.map(period => `<li class="cy-period"><span class="cy-period__ic" aria-hidden="true">◌</span><span class="cy-period__body"><b>${escapeHtml(fmtDay(period.start_date))}${period.end_date ? ` → ${escapeHtml(fmtDay(period.end_date))}` : ''}</b><small>${period.end_date ? 'Periodo registrado' : 'En curso, según su registro'}</small></span></li>`).join('')}</ul></details>` : ''}
+      ${(fields.has('symptoms') || fields.has('period') || fields.has('mood') || fields.has('sleep_quality') || fields.has('notes')) && historyLogs.length ? `<details class="cy-partner-history"><summary>${icon('calendar', 17)} Registros recientes <span>${historyLogs.length}</span></summary><ul class="cy-partner-log-list">${historyLogs.map(log => `<li><b>${escapeHtml(fmtDay(log.log_date))}</b><div class="cy-chips">${logTags(log, fields) || '<span class="cy-chip cy-chip--empty">Registro compartido</span>'}</div>${fields.has('notes') && log.notes ? `<p>${escapeHtml(log.notes)}</p>` : ''}</li>`).join('')}</ul></details>` : ''}
+      ${fields.has('stats') && snapshot.stats ? `<details class="cy-partner-history"><summary>${icon('chart', 17)} Resumen estadístico autorizado</summary><div class="cy-partner-stats"><p><b>${Number(snapshot.stats.periods || 0)}</b><span>menstruaciones registradas</span></p><p><b>${Number(snapshot.stats.avg_cycle_length || 0)} días</b><span>duración media de referencia</span></p><p><b>${Number(snapshot.stats.avg_period_length || 0)} días</b><span>duración de menstruación de referencia</span></p></div></details>` : ''}
+      <p class="cy-hint cy-hint--center">Ella controla qué información ves y puede retirarla. Esta vista es solo de consulta.</p>
+    </div>
   `;
 }
 
 export function bindPartner(root, ctx) {
-  root.querySelectorAll('[data-refresh]').forEach(btn => {
-    btn.addEventListener('click', () => ctx.reload());
-  });
+  root.querySelector('[data-refresh]')?.addEventListener('click', () => ctx.reload());
 }

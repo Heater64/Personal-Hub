@@ -1,4 +1,4 @@
-import { safeUrl } from '../utils/escape.js';
+import { escapeHtml, safeUrl } from '../utils/escape.js';
 import { pushOverlayHistory, finalizeOverlayClose } from '../utils/overlayHistory.js';
 import { mediaUrl } from '../services/media.service.js';
 
@@ -207,6 +207,7 @@ function mediaFileName(src) {
 function saveCurrentMedia() {
   const item = getItem();
   if (!item) return;
+
   const href = lightboxSrc(item.src);
   const a = document.createElement('a');
   a.href = href;
@@ -222,6 +223,7 @@ function saveCurrentMedia() {
 async function shareCurrentMedia() {
   const item = getItem();
   if (!item) return;
+
   const url = lightboxSrc(item.src);
   const title = item.caption || 'Personal Hub';
   const btn = document.getElementById('mlShareBtn');
@@ -380,6 +382,13 @@ function render() {
 
   const item = getItem();
   if (!item) return;
+
+  const itemActions = document.getElementById('mlItemActions');
+  if (itemActions) {
+    const actions = Array.isArray(item.actions) ? item.actions : [];
+    itemActions.hidden = actions.length === 0;
+    itemActions.innerHTML = actions.map((action, index) => `<button type="button" class="ml-item-action${action.danger ? ' is-danger' : ''}" data-item-action="${index}">${escapeHtml(action.label || 'Acción')}</button>`).join('');
+  }
 
   // Favorito opcional — solo se muestra si los items lo soportan
   const favBtn = document.getElementById('mlFavBtn');
@@ -846,6 +855,14 @@ export function closeLightbox() {
   finalizeOverlayClose(closeLightbox);
 }
 
+/** Actualiza los metadatos del recuerdo activo sin cerrar el visor. */
+export function updateCurrentLightboxItem(patch) {
+  const item = getItem();
+  if (!item || !patch || typeof patch !== 'object') return;
+  Object.assign(item, patch);
+  render();
+}
+
 export function nextMedia() { if (state.items.length > 1) { state.currentIndex = (state.currentIndex + 1) % state.items.length; render(); pokeSlideshow(); } }
 export function prevMedia() { if (state.items.length > 1) { state.currentIndex = (state.currentIndex - 1 + state.items.length) % state.items.length; render(); pokeSlideshow(); } }
 
@@ -906,6 +923,7 @@ export function createLightbox() {
       <!-- Bottom bar -->
       <div class="ml-bottombar">
         <span class="ml-caption" id="mlCaption"></span>
+        <div class="ml-item-actions" id="mlItemActions" hidden></div>
         <div class="ml-thumbs-scroll" id="mlThumbs"></div>
       </div>
     </div>
@@ -917,6 +935,12 @@ export function createLightbox() {
   el.querySelector('#mlPrevBtn').onclick = prevMedia;
   el.querySelector('#mlNextBtn').onclick = nextMedia;
   el.querySelector('.ml-backdrop').onclick = closeLightbox;
+  el.querySelector('#mlItemActions').addEventListener('click', event => {
+    const button = event.target.closest('[data-item-action]');
+    if (!button) return;
+    const action = getItem()?.actions?.[Number(button.dataset.itemAction)];
+    if (typeof action?.run === 'function') action.run(getItem());
+  });
   el.querySelector('#mlSaveBtn').onclick = () => { bumpChrome(); saveCurrentMedia(); };
   el.querySelector('#mlShareBtn').onclick = () => { bumpChrome(); shareCurrentMedia(); };
   el.querySelector('#mlFavBtn').onclick = () => {

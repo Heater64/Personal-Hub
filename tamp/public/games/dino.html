@@ -125,6 +125,23 @@
             cursor: pointer;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 560px);
             margin: 10px auto 0;
@@ -236,11 +253,13 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="560" height="300" tabindex="0" aria-label="Dino Run. Espacio, clic o toque para saltar"></canvas>
+            <canvas id="gameCanvas" width="560" height="300" tabindex="0" aria-label="Dino Run. Con el tablero enfocado, Espacio o Flecha arriba para empezar y saltar; P pausa"></canvas>
         </div>
 
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>Espacio, clic o toque para saltar · P pausa</span>
+            <span>Con el tablero enfocado: Espacio/Flecha arriba o clic para empezar/saltar · P pausa · En móvil: toca para saltar</span>
         </div>
 
         <div class="actions">
@@ -248,7 +267,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alert" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">¡Game Over!</h2>
@@ -265,24 +284,35 @@
         const W = 560, H = 300, GROUND = H - 46;
 
         let dino, obstacles, score, highScore, speed, running, paused, gameOver, lastTime, animId, scrollX, canJump;
+        let scoreProgress = 0;
+        let lastAnnouncedScore = 0;
         const pauseBtn = document.getElementById('pauseBtn');
+        const gameAnnounce = document.getElementById('gameAnnounce');
 
         highScore = parseInt(localStorage.getItem('dinoHighScore') || '0', 10);
         document.getElementById('highScoreDisplay').textContent = highScore;
+
+        function announceGameStatus(message) {
+            gameAnnounce.textContent = message;
+        }
 
         function resetGame() {
             dino = { x: 70, y: GROUND - 42, w: 40, h: 42, vy: 0, onGround: true };
             obstacles = [];
             score = 0;
+            scoreProgress = 0;
+            lastAnnouncedScore = 0;
             speed = 6;
-            running = true;
+            running = false;
             paused = false;
             gameOver = false;
             scrollX = 0;
+            pauseBtn.disabled = true;
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
             document.getElementById('gameMessage').classList.remove('show');
             updateUI();
+            announceGameStatus('Partida nueva. Pulsa Espacio, Flecha arriba o haz clic en el tablero para empezar.');
         }
 
         function jump() {
@@ -319,14 +349,23 @@
             obstacles = obstacles.filter(o => o.x > -40);
             if (Math.random() < 0.012 * s) spawnObstacle();
 
-            // puntuación (distancia)
-            score += Math.floor(s * speed * 0.1);
-            if (score > highScore) {
-                highScore = score;
-                localStorage.setItem('dinoHighScore', highScore);
-                if (score % 50 === 0) SFX.record();
+            // Acumula fracciones de distancia para no perder puntuación en cada frame.
+            scoreProgress += s * speed * 0.1;
+            const pointsEarned = Math.floor(scoreProgress);
+            if (pointsEarned > 0) {
+                scoreProgress -= pointsEarned;
+                score += pointsEarned;
+                if (score > highScore) {
+                    highScore = score;
+                    localStorage.setItem('dinoHighScore', highScore);
+                    if (score % 50 === 0) SFX.record();
+                }
+                if (score >= lastAnnouncedScore + 10) {
+                    announceGameStatus(`Puntuación: ${score}. Récord: ${highScore}.`);
+                    lastAnnouncedScore = score;
+                }
+                updateUI();
             }
-            updateUI();
 
             // colisión
             for (const o of obstacles) {
@@ -340,10 +379,13 @@
 
         function die() {
             gameOver = true;
+            running = false;
+            pauseBtn.disabled = true;
             SFX.lose();
             buzz([60, 40, 60]);
             const record = score > 0 && score >= highScore;
             showMessage(record ? '🏆' : '💀', record ? '¡Nuevo récord!' : '¡Game Over!', `Puntuación: ${score} · Récord: ${highScore}`);
+            announceGameStatus(`Fin de partida. Puntuación: ${score}. Récord: ${highScore}.`);
         }
 
         function showMessage(icon, title, text) {
@@ -351,7 +393,13 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = 'Reintentar';
-            document.getElementById('gameMessage').classList.add('show');
+            const gameMessage = document.getElementById('gameMessage');
+            gameMessage.classList.add('show');
+            requestAnimationFrame(() => {
+                if (gameMessage.classList.contains('show')) {
+                    document.getElementById('msgBtn').focus({ preventScroll: true });
+                }
+            });
         }
 
         function updateUI() {
@@ -421,27 +469,46 @@
         }
 
         function togglePause() {
-            if (gameOver) return;
+            if (!running || gameOver) return;
             paused = !paused;
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             SFX.pause();
             draw();
         }
 
         pauseBtn.addEventListener('click', togglePause);
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
+        document.getElementById('msgBtn').addEventListener('click', () => {
+            document.getElementById('gameMessage').classList.remove('show');
+            resetGame();
+            canvas.focus({ preventScroll: true });
+        });
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            resetGame();
+            SFX.click();
+            canvas.focus({ preventScroll: true });
+        });
 
         const doJump = (e) => {
             if (e) e.preventDefault();
-            if (!running) { running = true; return; }
+            if (gameOver || paused) return;
+            if (!running) {
+                running = true;
+                pauseBtn.disabled = false;
+                announceGameStatus('Partida iniciada.');
+                canvas.focus({ preventScroll: true });
+            }
             jump();
         };
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
             if (e.key === ' ' || e.key === 'Space' || e.key === 'ArrowUp') { e.preventDefault(); doJump(); }
-            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
+            if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+                e.preventDefault();
+                if (!e.repeat) togglePause();
+            }
         });
         canvas.addEventListener('click', doJump);
         canvas.addEventListener('touchstart', doJump, { passive: false });

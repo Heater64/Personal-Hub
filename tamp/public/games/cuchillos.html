@@ -406,10 +406,10 @@
     </div>
 
     <div class="canvas-wrap">
-        <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Diana de cuchillos. Toca, pulsa Espacio o haz clic para lanzar"></canvas>
+        <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Diana de cuchillos. Enfocada: Espacio para lanzar y P para pausa. También puedes tocar o hacer clic."></canvas>
     </div>
 
-    <div class="controls-hint">Toca o pulsa Espacio para lanzar · Evita los cuchillos clavados</div>
+    <div class="controls-hint">Con la diana enfocada: Espacio lanza · P pausa · Evita los cuchillos clavados</div>
 
     <div class="actions">
         <button class="btn-ghost" id="resetBtn">🔄 Reiniciar</button>
@@ -910,8 +910,13 @@
     canvas.addEventListener('touchstart', (e) => { e.preventDefault(); throwKnife(); }, { passive: false });
 
     document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') { e.preventDefault(); throwKnife(); }
-        if (e.key === 'p' || e.key === 'P') togglePause();
+        if (document.activeElement !== canvas) return;
+        if (e.code === 'Space') {
+            e.preventDefault();
+            if (!e.repeat) throwKnife();
+            return;
+        }
+        if ((e.key === 'p' || e.key === 'P') && !e.repeat) togglePause();
     });
 
     document.getElementById('resetBtn').addEventListener('click', resetGame);

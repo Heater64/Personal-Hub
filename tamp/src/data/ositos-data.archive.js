@@ -1,7 +1,6 @@
-/* ==========================================
-   OSITOS DATA — Personajes del universo Ositos
-   Compartido entre OsitosWorld y el Inicio
-   ========================================== */
+/* ARCHIVO DE AUDITORÍA: catálogo heredado con origen no verificable. No importar en la interfaz pública ni publicar sin revisión. Se conservan textos y referencias multimedia. */
+export const LEGACY_INTRO_VIDEO_URL = 'https://res.cloudinary.com/dcsent4fs/video/upload/v1787071569/VID_20260802_150647_233_dcsau2.mp4';
+/* Archivo heredado de OsitosWorld. Mantener los datos, no importarlo en vistas activas. */
 
 /**
  * El mundo, en tres frases. Es lo primero que se lee en la sección y lo que

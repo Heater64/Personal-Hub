@@ -22,14 +22,23 @@ function topIndexFor(close) {
 // lo que quede por encima de la entrada a la que se vuelve. Si el destino es
 // una entrada de overlay desconocida (un adelanto a algo ya cerrado) no se
 // resucita nada: se deja la pila como está.
-window.addEventListener('popstate', (event) => {
+window.addEventListener('popstate', event => {
   const destId = event.state?.__phOverlayId;
   const destIdx = destId == null ? -1 : stack.findIndex(item => item.id === destId);
   if (destId != null && destIdx === -1) return;
   const keep = destId == null ? 0 : destIdx + 1;
-  while (stack.length > keep) {
-    const item = stack.pop();
-    try { item.close(); } catch { /* el cierre debe ser idempotente */ }
+  // Se cierra la foto de lo que había encima, no la pila viva: un cierre
+  // puede abrir otra capa (por ejemplo, confirmar que se descarta un
+  // borrador). Si se releyera la pila, esas capas nuevas se cerrarían
+  // también y el bucle no terminaría nunca.
+  const closing = stack.slice(keep);
+  stack.length = keep;
+  for (let i = closing.length - 1; i >= 0; i--) {
+    try {
+      closing[i].close();
+    } catch {
+      /* el cierre debe ser idempotente */
+    }
   }
 });
 
@@ -39,11 +48,14 @@ window.addEventListener('popstate', (event) => {
 export function pushOverlayHistory(close) {
   const id = ++seq;
   stack.push({ id, close });
-  history.pushState({
-    ...(history.state || {}),
-    __phInPage: true,
-    __phOverlayId: id
-  }, '');
+  history.pushState(
+    {
+      ...(history.state || {}),
+      __phInPage: true,
+      __phOverlayId: id,
+    },
+    ''
+  );
   return id;
 }
 

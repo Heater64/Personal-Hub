@@ -100,6 +100,14 @@ export function savePodio(podio) {
   scheduleSyncPush();
 }
 
+/** Guarda el ranking propio y espera la confirmación remota antes de cerrar el editor. */
+export async function savePodioAndSync(podio) {
+  const result = await db.saveSeriesPodio(podio);
+  if (!result?.synced) throw new Error('No se pudo sincronizar el Top 5');
+  writePodio(podio);
+  return result;
+}
+
 export function loadFavorites() {
   try { return new Set(JSON.parse(localStorage.getItem(FAVS_KEY()) || '[]')); }
   catch { return new Set(); }

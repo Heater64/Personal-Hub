@@ -28,26 +28,16 @@ import { getUserPref, setUserPref } from '../utils/userStorage.js';
 import { openSheet, closeSheets, h } from './ui.js';
 import { playCelebration, stopCelebration } from './Celebration.js';
 import { normalizeDecor, normalizeVideoMode, emojisFor } from '../utils/celebration.js';
+import { getMoodWelcomeState, onMoodWelcomeStateChange, setMoodWelcomeState } from './moodWelcomeState.js';
+export { setMoodWelcomeState } from './moodWelcomeState.js';
 
 const MOOD_WELCOME_DONE = 'ph:mood-welcome-done';
 const DAILY_CHECKIN_OVERLAYS = '.welcome-overlay, .sleep-checkin-overlay';
-let moodWelcomeState = 'pending';
 const pendingEventRequests = [];
-
-/** El check-in diario publica su estado; el evento espera a que quede libre. */
-export function setMoodWelcomeState(state) {
-  if (!['pending', 'showing', 'clear'].includes(state)) return;
-  if (state === 'clear' && typeof document !== 'undefined' && document.querySelector(DAILY_CHECKIN_OVERLAYS)) {
-    moodWelcomeState = 'showing';
-    return;
-  }
-  moodWelcomeState = state;
-  if (state === 'clear') pendingEventRequests.splice(0).forEach(openQueuedEvent);
-}
 
 function openQueuedEvent(request) {
   if (!request.page.isConnected || request.router?.getCurrentPath?.().split('?')[0] !== '/') return;
-  if (moodWelcomeState !== 'clear' || document.querySelector(DAILY_CHECKIN_OVERLAYS)) {
+  if (getMoodWelcomeState() !== 'clear' || document.querySelector(DAILY_CHECKIN_OVERLAYS)) {
     pendingEventRequests.push(request);
     return;
   }
@@ -66,12 +56,16 @@ function openQueuedEvent(request) {
 }
 
 function queueSpecialEvent(request) {
-  if (moodWelcomeState === 'clear' && !document.querySelector(DAILY_CHECKIN_OVERLAYS)) {
+  if (getMoodWelcomeState() === 'clear' && !document.querySelector(DAILY_CHECKIN_OVERLAYS)) {
     openQueuedEvent(request);
     return;
   }
   pendingEventRequests.push(request);
 }
+
+onMoodWelcomeStateChange(state => {
+  if (state === 'clear') pendingEventRequests.splice(0).forEach(openQueuedEvent);
+});
 
 // El evento se dispara después de retirar el overlay y completar su cierre.
 // Esperar un frame también deja terminar las navegaciones que lo hayan cerrado.
@@ -81,7 +75,7 @@ if (typeof window !== 'undefined') {
     requestAnimationFrame(() => {
       // AppShell puede haber empezado el siguiente check-in mientras se cierra
       // la bienvenida; el evento de cierre no debe abrir una hoja encima.
-      if (moodWelcomeState === 'pending' || moodWelcomeState === 'showing') return;
+      if (['pending', 'showing'].includes(getMoodWelcomeState())) return;
       setMoodWelcomeState('clear');
     });
   });

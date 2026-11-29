@@ -714,6 +714,16 @@
                 padding-right: 9px;
             }
 
+            .game-topbar {
+                margin-left: -9px;
+                margin-right: -9px;
+            }
+
+            .categories-bar {
+                margin-left: 0;
+                margin-right: 0;
+            }
+
             .game-grid {
                 gap: 4px;
             }
@@ -784,6 +794,9 @@
 
         <!-- ===== GRID ===== -->
         <div class="game-grid grid-4x4" id="gameGrid"></div>
+        <div class="controls-hint" aria-label="Controles">
+            <span>Con una carta enfocada: Enter/Espacio voltea · R/N nueva partida</span>
+        </div>
 
         <!-- ===== ACCIONES ===== -->
         <div class="actions-row">
@@ -1011,6 +1024,7 @@
                         </div>`;
                     card.addEventListener('click', () => flipCard(i));
                     card.addEventListener('keydown', (event) => {
+                        if (event.repeat) return;
                         if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
                             flipCard(i);
@@ -1133,6 +1147,7 @@
             function newGame() {
                 hideModal();
                 initGame();
+                grid.querySelector('.card')?.focus({ preventScroll: true });
             }
 
             // ==========================================================
@@ -1183,8 +1198,14 @@
 
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') hideModal();
-                if (e.key === 'r' || e.key === 'R') newGame();
-                if (e.key === 'n' || e.key === 'N') newGame();
+            });
+
+            grid.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                if (e.key === 'r' || e.key === 'R' || e.key === 'n' || e.key === 'N') {
+                    e.preventDefault();
+                    newGame();
+                }
             });
 
             // Auto-pausa: pestaña oculta → cronómetro detenido y tablero bloqueado

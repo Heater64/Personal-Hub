@@ -19,14 +19,16 @@ import {
   isMobileRoot, mobileTopbarMeta, mobileBackTarget, sectionFor,
   bottomNavItems, sidebarItems, sidebarGroupFor, navEntry, labelForPath
 } from '../tamp/src/routes.js';
+import * as routeModule from '../tamp/src/routes.js';
 
 // Todas las rutas que puede visitar alguien, con las query que se usan.
 const PATHS = [
   '/', '/login', '/rincon', '/galeria', '/memes', '/audios', '/minecraft',
-  '/curiosidades', '/juegos', '/juegos/online/abc', '/canciones',
+  '/juegos', '/juegos/online/abc', '/canciones',
   '/canciones?v=favoritas', '/series', '/thoseeyes', '/razones', '/openwhen',
-  '/calendario', '/calendario?day=2026-10-06', '/maldia', '/sentimientos',
-  '/menstruacion', '/ositos', '/perfil', '/admin', '/justthewayyouare'
+  '/calendario', '/calendario?day=2026-10-06', '/agenda', '/maldia',
+  '/sentimientos', '/sorpresas', '/menstruacion',
+  '/juntos', '/mapa', '/ositos', '/perfil', '/admin', '/justthewayyouare'
 ];
 
 // ── Valores de antes (la navegación que ya existía) ──
@@ -44,23 +46,25 @@ const SIDEBAR_ANTES = [
 ];
 
 const SECTION_PARENT_ANTES = {
-  razones: 'sentimientos', openwhen: 'sentimientos', calendario: 'sentimientos', maldia: 'sentimientos',
+  razones: 'sentimientos', openwhen: 'sentimientos', calendario: 'sentimientos',
+  agenda: 'sentimientos', maldia: 'sentimientos', sorpresas: 'sentimientos',
   menstruacion: 'sentimientos',
   galeria: 'rincon', memes: 'rincon', audios: 'rincon', minecraft: 'rincon',
-  curiosidades: 'rincon', juegos: 'rincon', canciones: 'rincon', series: 'rincon', thoseeyes: 'rincon',
+  juegos: 'rincon', canciones: 'rincon', series: 'rincon', thoseeyes: 'rincon',
   ositos: 'rincon'
 };
 
 const MOBILE_ROOTS_ANTES = ['/', '/rincon', '/sentimientos', '/perfil'];
 
 const META_ANTES = {
-  '/galeria': { label: 'Galería', icon: 'image' },
+  '/galeria': { label: 'Recuerdos', icon: 'image' },
   '/memes': { label: 'Memes', icon: 'smile' },
   '/audios': { label: 'Audios', icon: 'mic' },
   '/minecraft': { label: 'Minecraft', icon: 'minecraft' },
-  '/curiosidades': { label: 'Curiosidades', icon: 'compass' },
   '/juegos': { label: 'Juegos', icon: 'minecraft' },
   '/calendario': { label: 'Calendario', icon: 'home' },
+  '/agenda': { label: 'Calendario', icon: 'calendar' },
+  '/sorpresas': { label: 'Sorpresas', icon: 'gift' },
   '/razones': { label: 'Razones', icon: 'heart' },
   '/openwhen': { label: 'Open When', icon: 'heart' },
   '/maldia': { label: 'Mal Día', icon: 'heart' },
@@ -71,10 +75,22 @@ const META_ANTES = {
   '/menstruacion': { label: 'Menstruación', icon: 'droplet' }
 };
 
-const RINCON_HIJOS_ANTES = ['/galeria', '/memes', '/audios', '/minecraft', '/curiosidades', '/juegos', '/canciones', '/series', '/thoseeyes', '/ositos'];
-const SENTIMIENTOS_HIJOS_ANTES = ['/razones', '/openwhen', '/calendario', '/maldia', '/menstruacion'];
+const RINCON_HIJOS_ANTES = ['/galeria', '/memes', '/audios', '/minecraft', '/juegos', '/canciones', '/series', '/thoseeyes', '/ositos'];
+const SENTIMIENTOS_HIJOS_ANTES = [
+  '/razones', '/openwhen', '/calendario', '/agenda',
+  '/sorpresas', '/maldia', '/menstruacion'
+];
 
 const baseOf = (p) => p.split('?')[0];
+const registryPathFor = (path) =>
+  path.replace(/^\/juegos\/online\/[^/]+$/, '/juegos/online/:gameId');
+
+test('cada ruta registrada tiene un caso de navegación representativo', () => {
+  const covered = new Set(PATHS.map(path => registryPathFor(baseOf(path))));
+  for (const route of ROUTES) {
+    assert.ok(covered.has(route.path), `falta un caso de navegación para ${route.path}`);
+  }
+});
 
 /** Pestaña que marcaba la barra inferior antes, o undefined si ninguna. */
 function seccionActivaAntes(path) {
@@ -136,6 +152,19 @@ test('el registro reconoce rutas con segmento dinámico y su query', () => {
   assert.equal(roleFor(false), ROLE_USER);
 });
 
+test('el historial emocional se integró en Sentimientos y su URL antigua vuelve allí', () => {
+  assert.equal(routeFor('/sentimientos/historial'), null);
+  assert.equal(routeModule.legacyRedirectFor?.('/sentimientos/historial'), '/sentimientos');
+  assert.equal(routeModule.legacyRedirectFor?.('/sentimientos/historial/'), '/sentimientos');
+});
+
+test('Curiosidades deja de ser una ruta y las URL antiguas vuelven a Rincón', () => {
+  assert.equal(routeFor('/curiosidades'), null);
+  assert.equal(routeModule.legacyRedirectFor?.('/curiosidades?cat=spb'), '/rincon');
+  assert.equal(routeModule.legacyRedirectFor?.('/rincon?tab=curiosidades'), '/rincon');
+  assert.equal(routeModule.legacyRedirectFor?.('/rincon?tab=memes'), null);
+});
+
 // ==========================================
 // LA USUARIA NO NOTA EL CAMBIO
 // ==========================================
@@ -160,8 +189,7 @@ test('los grupos contextuales del menú lateral no cambian', () => {
     '/canciones': 'Música',
     '/rincon': 'Rincón', '/juegos': 'Rincón', '/series': 'Rincón', '/thoseeyes': 'Rincón',
     '/ositos': 'Rincón',
-    '/galeria': 'Galería y Memes', '/memes': 'Galería y Memes', '/audios': 'Galería y Memes', '/minecraft': 'Galería y Memes',
-    '/curiosidades': 'Curiosidades',
+    '/galeria': 'Recuerdos', '/memes': 'Recuerdos', '/audios': 'Recuerdos', '/minecraft': 'Recuerdos',
     '/sentimientos': 'Sentimientos', '/razones': 'Sentimientos', '/openwhen': 'Sentimientos',
     '/calendario': 'Sentimientos', '/maldia': 'Sentimientos', '/menstruacion': 'Sentimientos'
   };

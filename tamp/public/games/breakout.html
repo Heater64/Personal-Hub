@@ -57,6 +57,23 @@
             border-radius: 20px;
             touch-action: none;
         }
+
+        #gameCanvas:focus-visible {
+            outline: 3px solid var(--accent-gold, #ffb347);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
         .score-display {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -235,9 +252,11 @@
             <button class="size-btn" data-size="super">Super</button>
         </div>
 
-        <canvas id="gameCanvas" width="500" height="500"></canvas>
+        <canvas id="gameCanvas" width="500" height="500" tabindex="0" aria-label="Breakout. Usa las flechas izquierda y derecha para mover la paleta"></canvas>
 
-        <div class="controls-hint">← → o mouse/touch</div>
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
+        <div class="controls-hint">Flechas izquierda y derecha para mover la paleta · Mouse o pantalla táctil</div>
 
         <div class="game-actions">
             <button id="pauseBtn" class="btn-ghost" title="Pausar" aria-label="Pausar" disabled>⏸️ Pausa</button>
@@ -250,7 +269,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🏆</div>
             <h2 id="msgTitle">¡Has ganado!</h2>
@@ -260,16 +279,17 @@
     </div>
 
     <!-- Pantalla de inicio -->
-    <div class="game-message" id="gameStart">
+    <div class="game-message" id="gameStart" role="dialog" aria-modal="true" aria-labelledby="startTitle" aria-describedby="startDescription">
         <div class="game-message-content">
             <div class="icon">🧊</div>
-            <h2>Breakout</h2>
-            <p>Rompe todos los bloques. Mueve la paleta con ← →, el ratón o el dedo.</p>
+            <h2 id="startTitle">Breakout</h2>
+            <p id="startDescription">Rompe todos los bloques. Mueve la paleta con ← →, el ratón o el dedo.</p>
             <button class="btn-primary" id="startBtn">▶ Jugar</button>
         </div>
     </div>
 
     <script>
+        const gameSurface = document.querySelector('.game-container');
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         let W, H;
@@ -280,6 +300,11 @@
         let gameRunning = true, animationId = null;
         let paused = false;
         let keys = {};
+
+        function updateGameAnnouncement(eventLabel = '') {
+            const prefix = eventLabel ? `${eventLabel}. ` : '';
+            document.getElementById('gameAnnounce').textContent = `${prefix}Puntuación: ${score}. Vidas: ${Math.max(0, lives)} de 3.`;
+        }
 
         const BRICK_H = 22, BRICK_GAP = 5;
         /* Resolución interna fija del tablero (16:10). El CSS lo escala al
@@ -381,6 +406,7 @@
                     brick.alive = false;
                     score += brick.points;
                     document.getElementById('scoreDisplay').textContent = score;
+                    updateGameAnnouncement('Bloque destruido');
                     SFX.point();
                     buzz(8);
 
@@ -404,6 +430,7 @@
                 lives--;
                 const hearts = '❤️'.repeat(lives) + '🖤'.repeat(3 - lives);
                 document.getElementById('livesDisplay').textContent = hearts || '💀';
+                updateGameAnnouncement('Has perdido una vida');
                 if (lives <= 0) {
                     gameRunning = false;
                     document.getElementById('pauseBtn').disabled = true;
@@ -411,6 +438,7 @@
                     SFX.lose();
                     buzz([60, 40, 60]);
                     showMessage(recordBroken ? '🏆' : '💀', recordBroken ? '¡Nuevo récord!' : '¡Game Over!', `Puntuación: ${score} · Récord: ${highScore}`);
+                    updateGameAnnouncement(recordBroken ? 'Fin de partida: nuevo récord' : 'Fin de partida');
                     return;
                 }
                 resetBall();
@@ -429,6 +457,7 @@
             btn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             btn.title = paused ? 'Reanudar' : 'Pausar';
             btn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
+            updateGameAnnouncement(paused ? 'Partida pausada' : 'Partida reanudada');
         }
 
         function draw() {
@@ -469,7 +498,14 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = btnText || 'Reintentar';
-            document.getElementById('gameMessage').classList.add('show');
+            const gameMessage = document.getElementById('gameMessage');
+            gameSurface.inert = true;
+            gameMessage.classList.add('show');
+            requestAnimationFrame(() => {
+                if (gameMessage.classList.contains('show')) {
+                    document.getElementById('msgBtn').focus({ preventScroll: true });
+                }
+            });
         }
 
         function hideMessage() {
@@ -477,7 +513,9 @@
         }
             document.getElementById('msgBtn').addEventListener('click', () => {
                 hideMessage();
+            gameSurface.inert = false;
                 resetGame();
+            canvas.focus({ preventScroll: true });
             });
 
         // --- Tablero completado (victoria) ---
@@ -518,6 +556,7 @@
             }
             document.getElementById('scoreDisplay').textContent = '0';
             document.getElementById('livesDisplay').textContent = '❤️❤️❤️';
+            updateGameAnnouncement('Partida reiniciada');
             paddle.x = W/2 - 50;
             initBricks();
             resetBall();
@@ -530,13 +569,28 @@
         document.getElementById('startBtn').addEventListener('click', () => {
             if (gameRunning) return;
             document.getElementById('gameStart').classList.remove('show');
+            gameSurface.inert = false;
             gameRunning = true;
             paused = false;
             document.getElementById('pauseBtn').disabled = false;
+            canvas.focus({ preventScroll: true });
+            updateGameAnnouncement('Partida iniciada');
             update();
         });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'p' || e.key === 'P') togglePause();
+            const activeDialog = document.querySelector('.game-message.show');
+            if (activeDialog && e.key === 'Tab') {
+                e.preventDefault();
+                activeDialog.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+                return;
+            }
+            if (document.activeElement !== canvas) return;
+            if (e.key === 'p' || e.key === 'P') {
+                if (!e.repeat) togglePause();
+                return;
+            }
+            keys[e.key] = true;
+            if (['ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
         });
 
         // Auto-pausa al cambiar de pestaña/app (móvil)
@@ -568,8 +622,10 @@
             paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w/2));
         }, { passive: false });
 
-        document.addEventListener('keydown', (e) => { keys[e.key] = true; if (['ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault(); });
         document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+        canvas.addEventListener('blur', () => {
+            for (const key of Object.keys(keys)) keys[key] = false;
+        });
 
         applyBoard();
         initBricks();
@@ -580,6 +636,8 @@
         gameRunning = false;
         document.getElementById('pauseBtn').disabled = true;
         document.getElementById('gameStart').classList.add('show');
+        gameSurface.inert = true;
+        document.getElementById('startBtn').focus({ preventScroll: true });
 
         window.resetGame = resetGame;
         // API de prueba

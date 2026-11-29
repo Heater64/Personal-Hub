@@ -2,38 +2,30 @@
    Personal Hub v2 — Rincón Page (orquestador)
    Aquí solo vive el enrutado interno, el ciclo de vida de la página y el
    contexto que comparten las vistas. Cada sección tiene su módulo en
-   ./rincon/: landing, galeria, memes, curiosities y audios.
-   Sub-pages: Galería+Memes, Curiosidades (preserved)
+   ./rincon/: landing, galeria, memes y audios.
+   Sub-pages: Recuerdos
    External: Juegos, Canciones, ThoseEyes, Series
    ========================================== */
 
 import '../styles/rincon.css';
-import { loadGiftsCatalog, getGiftsCatalog } from '../services/gifts.service.js';
+import { getGiftsCatalog } from '../services/gifts.service.js';
 import { createLightbox, closeLightbox, pauseSlideshow } from '../components/MediaLightbox.js';
 import { db } from '../services/db.service.js';
-import { showToast } from '../components/Toast.js';
-import { escapeHtml } from '../utils/escape.js';
 import { userStore } from '../stores/user.store.js';
 import { onContentChange } from '../services/realtime.service.js';
-import { player } from '../services/player.service.js';
-import { GAMES } from '../data/games.catalog.js';
 
 import { saveTabScroll, restoreTabScroll } from '../utils/scrollMemory.js';
 import { prepareMedia, storageUrlsIn } from '../services/media.service.js';
-import { renderPageHeader } from '../components/PageHeader.js';
 import { state } from './rincon/state.js';
-import { ICON_SVGS } from './rincon/icons.js';
-import { gradientPoster, MASONRY_RATIOS } from './rincon/media.data.js';
 import { loadFavPhotos } from '../services/galleryData.js';
 import { loadMemeFavs } from '../services/memesData.js';
-import { loadCurioFavs } from './rincon/curiosities.js';
 
 import { createLanding } from './rincon/landing.js';
-import { warmSongCovers, getSongCovers } from './rincon/songCovers.js';
+import { warmSongCovers } from './rincon/songCovers.js';
 import { createGaleria } from './rincon/galeria.js';
 import { createMemes } from './rincon/memes.js';
-import { createCuriosities } from './rincon/curiosities.js';
 import { createAudiosView, loadAudios, pauseSharedAudio } from './rincon/audios.js';
+import { memoriesShell, bindMemoriesShell } from './rincon/memoriesLayout.js';
 
 // Las cuatro vistas de Galería comparten cabecera y pestañas: al movernos entre
 // ellas el reproductor de Audios sigue vivo, pero al salir de la familia se para.
@@ -48,12 +40,11 @@ export function RinconPage(router) {
   page.className = 'rincon-page';
 
   state.view = 'landing';
-  state.curiosidadTab = 'spb';
   // Cargar favoritas persistentes del usuario (user-scoped)
   state.galeriaFavs = loadFavPhotos();
   state.memeFavs = loadMemeFavs();
-  state.curioFavs = loadCurioFavs();
   const isAdmin = userStore.isAdmin;
+  if (!isAdmin) state.editMode = false;
 
   // La landing calienta portadas; las pestañas de Galería no las necesitan y
   // cargarlas solo retrasaba el cambio de pestaña.
@@ -68,7 +59,7 @@ export function RinconPage(router) {
     });
   }
 
-  // Rotación de portadas de las tarjetas (Series, Canciones, Juegos, Curiosidades).
+  // Rotación de portadas de las tarjetas (Series, Canciones y Juegos).
   // Se detiene al re-render o al salir de la página.
   const cardRotations = new Map();
   let offPlayerCard = () => {};
@@ -77,17 +68,13 @@ export function RinconPage(router) {
     cardRotations.clear();
   };
 
-  // Deep-link desde el Inicio (p. ej. /rincon?tab=memes o ?tab=curiosidades)
+  // Deep-link desde el Inicio (p. ej. /rincon?tab=memes)
   if (router?.currentRoute?.query?.tab === 'memes') {
     state.view = 'memes';
-  } else if (router?.currentRoute?.query?.tab === 'curiosidades') {
-    state.view = 'curiosidades';
-    state.curiosidadTab = 'landing';
-    state.curioDetail = null;
   }
 
   // Secciones independientes del Rincón: cada ruta abre su contenido directo
-  // (Galería, Memes, Audios y Curiosidades viven fuera de la landing).
+  // (Galería, Memes y Audios viven fuera de la landing).
   const _rinconBase = (router.getCurrentPath() || '').split('?')[0];
   if (_rinconBase === '/galeria') { state.view = 'galeria-memes'; }
   else if (_rinconBase === '/memes') { state.view = 'memes'; }
@@ -100,24 +87,11 @@ export function RinconPage(router) {
       state.audiosMonth = null;
     }
   }
-  else if (_rinconBase === '/curiosidades') {
-    state.view = 'curiosidades';
-    state.curiosidadTab = 'landing';
-    state.curioDetail = null;
-  }
-
-  // Colecciones de curiosidades desde la sidebar: /curiosidades?cat=spb|sp|gatos
-  if (_rinconBase === '/curiosidades' && ['spb', 'sp', 'gatos'].includes(router?.currentRoute?.query?.cat)) {
-    state.curiosidadTab = router.currentRoute.query.cat;
-    state.curioDetail = null;
-  }
-
   // Mapa de secciones internas del Rincón → rutas independientes
   const RINCON_SECTION_ROUTES = {
     'galeria-memes': '/galeria',
     'memes': '/memes',
-    'audios': '/audios',
-    'curiosidades': '/curiosidades'
+    'audios': '/audios'
   };
 
   // El contexto que cada módulo recibe: la página, el router y las piezas de
@@ -132,9 +106,6 @@ export function RinconPage(router) {
     stopAllRotations,
     setOffPlayerCard: (fn) => { offPlayerCard = fn; },
     getOffPlayerCard: () => offPlayerCard,
-    datoViewerKeyHandler: null,
-    getDatoViewerKeyHandler: () => ctx.datoViewerKeyHandler,
-    setDatoViewerKeyHandler: (fn) => { ctx.datoViewerKeyHandler = fn; },
     render: () => render()
   };
 
@@ -145,18 +116,17 @@ export function RinconPage(router) {
   // Y Galeria necesita el binding de Memes para repintarse: se enlaza al revés.
   ctx.getBindGaleriaEvents = () => memes.bindGaleriaEvents;
   const landing = createLanding(ctx);
-  const curiosidades = createCuriosities(ctx);
   const audios = createAudiosView(ctx);
   ctx.galeria = galeria;
   ctx.memes = memes;
 
   async function render() {
     try {
+      page.classList.toggle('rincon-page--landing', state.view === 'landing');
       switch (state.view) {
         case 'galeria-memes':
         case 'memes':
         case 'audios': await renderGaleriaMemes(); break;
-        case 'curiosidades': curiosidades.renderCuriosidades(); break;
         default: landing.renderLanding();
       }
     } catch (error) {
@@ -166,20 +136,13 @@ export function RinconPage(router) {
   }
 
   async function renderGaleriaMemes() {
-    // Cabecera única (volver + título) y pestañas compactas: las cuatro
-    // secciones (Galería, Memes, Audios, Minecraft) son rutas independientes.
+    // Las cuatro rutas comparten cabecera y navegación; la pestaña activa
+    // sigue siendo una ruta real para conservar historial y scroll.
     const currentBase = (router.getCurrentPath() || '').split('?')[0];
     const activeTab = currentBase === '/memes' ? 'memes'
       : currentBase === '/audios' ? 'audios'
       : currentBase === '/rincon' && state.view === 'memes' ? 'memes'
       : 'galeria';
-    const TABS = [
-      { id: 'galeria', label: 'Galería', icon: 'image', sub: 'Cada foto guarda un recuerdo' },
-      { id: 'memes', label: 'Memes', icon: 'smile', sub: 'Tu colección de Humor' },
-      { id: 'audios', label: 'Audios', icon: 'mic', sub: 'Nuestra cápsula del día 3' },
-      { id: 'minecraft', label: 'Minecraft', emoji: '⛏️', sub: 'Los mundos que construimos' }
-    ];
-    const current = TABS.find(t => t.id === activeTab) || TABS[0];
     const buildContent = () =>
       activeTab === 'memes' ? galeria.renderMemesContent() :
       activeTab === 'audios' ? audios.renderAudiosTabContent() : galeria.renderGaleriaContent();
@@ -195,36 +158,8 @@ export function RinconPage(router) {
       if (signed) content = buildContent();
     }
 
-    page.innerHTML = `
-      ${renderPageHeader({
-        title: current.label,
-        subtitle: current.sub,
-        back: true,
-        backLabel: 'Volver al Rincón',
-        className: 'rincon-subhead',
-      })}
-      <nav class="chips rincon-tabs" aria-label="Secciones">
-        ${TABS.map(t => `<button class="chip${t.id === activeTab ? ' chip--active' : ''}" data-sub="${t.id}"${t.id === activeTab ? ' aria-current="page"' : ''}>
-          ${t.emoji ? `<span class="rincon-tab-emoji">${t.emoji}</span>` : `<span class="rincon-tab-ic">${ICON_SVGS[t.icon]}</span>`}${t.label}
-        </button>`).join('')}
-      </nav>
-      <div id="galeriaMemesContent">${content}</div>
-    `;
-
-    page.querySelector('.rincon-subhead [data-back]')?.addEventListener('click', () => router.navigate('/rincon'));
-    page.querySelectorAll('[data-sub]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const sub = btn.dataset.sub;
-        const target = sub === 'memes' ? '/memes'
-          : sub === 'audios' ? '/audios'
-          : sub === 'minecraft' ? '/minecraft'
-          : '/galeria';
-        if (target === currentBase) { router.scrollToTop(); return; }
-        // Cada pestaña guarda su altura al salir (cleanup) y la recupera al
-        // volver; aquí solo se navega.
-        router.navigate(target);
-      });
-    });
+    page.innerHTML = memoriesShell(activeTab, `<div id="galeriaMemesContent">${content}</div>`);
+    bindMemoriesShell(page, router);
     if (activeTab === 'memes') memes.bindMemesEvents(page.querySelector('#galeriaMemesContent'));
     else if (activeTab === 'audios') audios.bindAudiosEvents(page.querySelector('#galeriaMemesContent'));
     else memes.bindGaleriaEvents(page.querySelector('#galeriaMemesContent'));
@@ -316,12 +251,6 @@ export function RinconPage(router) {
     if (!GALLERY_FAMILY.has(nextPath)) pauseSharedAudio();
     pauseSlideshow();
     document.removeEventListener('keydown', memeKeyHandler);
-    if (ctx.datoViewerKeyHandler) {
-      document.removeEventListener('keydown', ctx.datoViewerKeyHandler);
-      ctx.datoViewerKeyHandler = null;
-    }
-    const viewerOverlay = document.querySelector('.disco-viewer-overlay');
-    if (viewerOverlay) viewerOverlay.remove();
     document.body.classList.remove('sheet-locked');
   };
 

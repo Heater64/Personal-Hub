@@ -373,7 +373,7 @@ async function getAllMoods(startDate, endDate) {
 /** Registros del ánimo de una fecha que la sesión actual puede consultar. */
 async function getMoodsForDate(date) {
   if (!date) return [];
-  return getAllMoods(date, date);
+  return (await readAdminMoods({ from: date, through: date })).rows;
 }
 
 /**
@@ -1539,6 +1539,46 @@ function saveSeriesProgress(all) {
   return saveSeriesUserData(SERIES_PROGRESS_TYPE, all);
 }
 
+// OsitosWorld stores only active editorial content. Legacy material remains in
+// an offline archive and is never queried from this service.
+const OSITOS_WORLD_ID = 'ositos_world';
+const OSITOS_PROGRESS_TYPE = 'ositos_world_progress';
+const OSITOS_PROGRESS_KEY = () => userPrefKey('ositosWorld.progress');
+
+async function getOsitosWorld() {
+  const value = await loadContent(OSITOS_WORLD_ID, null);
+  return value && typeof value === 'object' ? value : null;
+}
+
+async function getOsitosWorldSnapshot() {
+  await requireAdmin();
+  if (isSupabaseConfigured()) return getAdminContentSnapshot(OSITOS_WORLD_ID);
+  const data = lsGet(`ph.config.${OSITOS_WORLD_ID}`, null);
+  return { id: OSITOS_WORLD_ID, exists: data !== null, data, updatedAt: null, local: true };
+}
+
+async function saveOsitosWorld(data, snapshot) {
+  await requireAdmin();
+  if (!isSupabaseConfigured()) {
+    lsSet(`ph.config.${OSITOS_WORLD_ID}`, data);
+    return { saved: true, local: true };
+  }
+  return saveContent(OSITOS_WORLD_ID, data, snapshot);
+}
+
+async function getOsitosWorldProgress() {
+  const local = lsGet(OSITOS_PROGRESS_KEY(), null);
+  const synced = await getSeriesUserData(OSITOS_PROGRESS_TYPE);
+  return synced && typeof synced === 'object' && !Array.isArray(synced)
+    ? { ...(local || {}), ...synced }
+    : local;
+}
+
+async function saveOsitosWorldProgress(data) {
+  lsSet(OSITOS_PROGRESS_KEY(), data);
+  return saveSeriesUserData(OSITOS_PROGRESS_TYPE, data);
+}
+
 /** Ids de favoritas ([...]). */
 async function getSeriesFavorites() {
   const value = await getSeriesUserData(SERIES_FAVORITES_TYPE);
@@ -1988,6 +2028,8 @@ export const db = {
   getSeries, saveSeries,
   getOpenWhenLetters, saveOpenWhenLetters,
   getSeriesProgress, saveSeriesProgress,
+  getOsitosWorld, getOsitosWorldSnapshot, saveOsitosWorld,
+  getOsitosWorldProgress, saveOsitosWorldProgress,
   getSeriesFavorites, saveSeriesFavorites,
   getSeriesPodio, saveSeriesPodio,
   getRazonesFavorites, saveRazonesFavorites,

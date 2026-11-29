@@ -148,8 +148,8 @@
 .side-foot small { font-size: var(--fs-caption); color: var(--text-3); }
 
 .side-logout {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   flex: none;
   border-radius: var(--r-sm);
   display: inline-flex;

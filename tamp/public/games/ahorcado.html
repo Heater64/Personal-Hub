@@ -414,6 +414,17 @@
     <style id="ahorcado-polish">
         /* Ahorcado: una pantalla de juego clara, sin paneles accesorios.
            El dibujo, la palabra y el teclado forman una única experiencia. */
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
         .game-container {
             max-width: 700px;
             padding: 28px 24px 24px;
@@ -700,13 +711,20 @@
             }
 
             .categories-bar {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 6px;
+                overflow: visible;
+                padding: 0;
                 margin-bottom: 10px;
             }
 
             .category-btn {
-                flex: 0 0 104px;
-                min-height: 70px;
-                padding: 9px 10px;
+                flex: none;
+                width: 100%;
+                min-width: 0;
+                min-height: 66px;
+                padding: 8px;
                 font-size: 0.7rem;
             }
 
@@ -787,6 +805,11 @@
                 padding-right: 9px;
             }
 
+            .game-topbar {
+                margin-left: -9px;
+                margin-right: -9px;
+            }
+
             .letter-btn {
                 width: 29px;
                 height: 31px;
@@ -831,12 +854,12 @@
             </div>
             <div class="top-actions">
                 <span class="record-compact"><span aria-hidden="true">👑</span><span class="record-compact__label">Mejor</span><strong id="bestDisplay">0</strong></span>
-                <button class="icon-btn" id="soundBtn" title="Sonido" aria-label="Activar o silenciar sonido">🔊</button>
+                <button class="icon-btn" id="soundBtn" title="Sonido" aria-label="Silenciar sonido" aria-pressed="true">🔊</button>
             </div>
         </div>
 
         <!-- ===== CATEGORÍAS ===== -->
-        <div class="categories-bar" id="categoriesBar"></div>
+    <div class="categories-bar" id="categoriesBar" role="group" aria-label="Categorías"></div>
 
         <!-- ===== HORCA ===== -->
         <div class="hangman-wrap">
@@ -870,9 +893,12 @@
         </div>
 
         <!-- ===== PALABRA ===== -->
-        <div class="word-display" id="wordDisplay"></div>
+        <div class="word-display" id="wordDisplay" role="group" aria-label="Palabra oculta"></div>
+
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
         <!-- ===== TECLADO ===== -->
+        <p class="controls-hint" id="controlsHint">Toca una letra o escríbela con el teclado.</p>
         <div class="letters-grid" id="lettersGrid"></div>
 
         <!-- ===== ACCIONES ===== -->
@@ -888,7 +914,7 @@
     </div>
 
     <!-- ===== MODAL POSTJUEGO ===== -->
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">🎉</div>
             <h2 id="msgTitle">¡Ganaste!</h2>
@@ -995,6 +1021,8 @@
             // DOM
             // ==========================================================
             const categoriesBar = document.getElementById('categoriesBar');
+            const gameSurface = document.querySelector('.game-container');
+            const gameAnnounce = document.getElementById('gameAnnounce');
             const hangmanSvg = document.getElementById('hangmanSvg');
             const statusMsg = document.getElementById('statusMsg');
             const hintText = document.getElementById('hintText');
@@ -1049,6 +1077,8 @@
 
             function updateSoundBtn() {
                 soundBtn.textContent = soundOn ? '🔊' : '🔇';
+                soundBtn.setAttribute('aria-label', soundOn ? 'Silenciar sonido' : 'Activar sonido');
+                soundBtn.setAttribute('aria-pressed', String(soundOn));
             }
             soundBtn.addEventListener('click', () => {
                 soundOn = !soundOn;
@@ -1087,7 +1117,7 @@
                     disney: '✨', peliculas: '🎬', casa: '🏠', animales: '🐾', ciencias: '⚛️', geografia: '🌍'
                 };
                 categoriesBar.innerHTML = Object.keys(categories).map(key => `
-                    <button class="category-btn ${key === currentCategory ? 'active' : ''}" data-category="${key}">
+                    <button class="category-btn ${key === currentCategory ? 'active' : ''}" data-category="${key}" aria-pressed="${key === currentCategory}">
                         <span class="category-btn__head">
                             <span class="category-btn__icon" aria-hidden="true">${categoryIcons[key]}</span>
                             <span class="count">${categories[key].words.length}</span>
@@ -1100,9 +1130,14 @@
                     btn.addEventListener('click', () => {
                         if (btn.dataset.category !== currentCategory) {
                             currentCategory = btn.dataset.category;
-                            categoriesBar.querySelectorAll('.category-btn').forEach(b => b.classList.remove('active'));
+                            categoriesBar.querySelectorAll('.category-btn').forEach(b => {
+                                b.classList.remove('active');
+                                b.setAttribute('aria-pressed', 'false');
+                            });
                             btn.classList.add('active');
+                            btn.setAttribute('aria-pressed', 'true');
                             resetGame();
+                            gameAnnounce.textContent = `Categoría ${categories[currentCategory].label}. Nueva palabra.`;
                         }
                     });
                 });
@@ -1146,8 +1181,21 @@
                 parts.forEach((p, i) => p.classList.toggle('visible', i < wrongGuesses));
             }
 
+            function showGameOverModal() {
+                gameSurface.inert = true;
+                gameMessage.classList.add('show');
+                requestAnimationFrame(() => {
+                    if (gameMessage.classList.contains('show')) {
+                        msgBtn.focus({ preventScroll: true });
+                    }
+                });
+            }
+
             function renderGame() {
                 renderHangman();
+                const focusedLetter = lettersGrid.contains(document.activeElement)
+                    ? document.activeElement.dataset.letter
+                    : null;
 
                 // Estado
                 statusMsg.innerHTML = 'Adivina la palabra<span class="hint" id="hintText"></span>';
@@ -1170,6 +1218,8 @@
                 const totalUnique = uniqueLetters().length;
                 const found = new Set([...guessedLetters, ...hintRevealedLetters].filter(l => selectedWord.includes(l)));
                 lettersDisplay.textContent = `${found.size}/${totalUnique}`;
+                wordDisplay.setAttribute('aria-label', `Palabra: ${found.size} de ${totalUnique} letras reveladas`);
+                gameAnnounce.textContent = `Adivina la palabra. ${found.size} de ${totalUnique} letras reveladas. ${wrongGuesses} de ${maxWrong} fallos. ${Math.max(0, calculateHints() - usedHints)} pistas disponibles.`;
 
                 // Teclado
                 const alphabet = 'abcdefghijklmnopqrstuvwxyzñ';
@@ -1178,9 +1228,19 @@
                     const btn = document.createElement('button');
                     btn.className = 'letter-btn';
                     btn.textContent = letter;
-                    btn.setAttribute('aria-label', `Letra ${letter}`);
-                    if (guessedLetters.includes(letter) || hintRevealedLetters.includes(letter)) {
+                    btn.dataset.letter = letter;
+                    const used = guessedLetters.includes(letter) || hintRevealedLetters.includes(letter);
+                    if (used) {
+                        btn.disabled = true;
                         btn.classList.add('used');
+                        const state = hintRevealedLetters.includes(letter) && !guessedLetters.includes(letter)
+                            ? 'revelada como pista'
+                            : selectedWord.includes(letter) ? 'correcta' : 'incorrecta';
+                        btn.setAttribute('aria-label', `Letra ${letter}, ${state}`);
+                    } else {
+                        btn.setAttribute('aria-label', `Letra ${letter}`);
+                    }
+                    if (used) {
                         if (selectedWord.includes(letter)) {
                             btn.classList.add('correct');
                         } else if (guessedLetters.includes(letter)) {
@@ -1193,6 +1253,14 @@
                     btn.addEventListener('click', () => guessLetter(letter));
                     lettersGrid.appendChild(btn);
                 });
+
+                if (focusedLetter) {
+                    const buttons = [...lettersGrid.querySelectorAll('.letter-btn:not(:disabled)')];
+                    const oldIndex = 'abcdefghijklmnopqrstuvwxyzñ'.indexOf(focusedLetter);
+                    const next = buttons.find(button => 'abcdefghijklmnopqrstuvwxyzñ'.indexOf(button.dataset.letter) > oldIndex)
+                        || buttons[0];
+                    next?.focus({ preventScroll: true });
+                }
 
                 // ¿Victoria o derrota?
                 const allGuessed = uniqueLetters().every(l => allRevealed.has(l));
@@ -1209,7 +1277,7 @@
                         statusMsg.innerHTML = '🎉 ¡Felicidades! Has ganado.<span class="hint" id="hintText"></span>';
                         sfx.win();
                         if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
-                        gameMessage.classList.add('show');
+                        showGameOverModal();
                     }, 420);
                 } else if (wrongGuesses >= maxWrong && !gameOver) {
                     gameOver = true;
@@ -1224,7 +1292,7 @@
                         statusMsg.innerHTML = `💀 Perdiste. La palabra era: "${selectedWord}"<span class="hint" id="hintText"></span>`;
                         sfx.lose();
                         if (navigator.vibrate) navigator.vibrate(80);
-                        gameMessage.classList.add('show');
+                        showGameOverModal();
                     }, 420);
                 }
             }
@@ -1235,7 +1303,8 @@
 
                 guessedLetters.push(letter);
 
-                if (selectedWord.includes(letter)) {
+                const isCorrect = selectedWord.includes(letter);
+                if (isCorrect) {
                     sfx.correct();
                     if (navigator.vibrate) navigator.vibrate(12);
                 } else {
@@ -1248,6 +1317,7 @@
                 }
 
                 renderGame();
+                gameAnnounce.textContent = `Letra ${letter}: ${isCorrect ? 'correcta' : 'no está en la palabra'}. ${lettersDisplay.textContent} letras encontradas; ${wrongGuesses} de ${maxWrong} fallos.`;
             }
 
             // ==========================================================
@@ -1280,6 +1350,7 @@
                 if (usedHints >= maxHintsForWord) hintBtn.disabled = true;
 
                 renderGame();
+                gameAnnounce.textContent = `Pista: se reveló la letra ${letter}. ${lettersDisplay.textContent} letras encontradas.`;
 
                 // Comprobar victoria por pista
                 const allRevealed = new Set([...guessedLetters, ...hintRevealedLetters]);
@@ -1297,7 +1368,7 @@
                         statusMsg.innerHTML = '🎉 ¡Felicidades! Has ganado.<span class="hint" id="hintText"></span>';
                         sfx.win();
                         if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
-                        gameMessage.classList.add('show');
+                        showGameOverModal();
                     }, 420);
                 }
             }
@@ -1305,13 +1376,15 @@
             // ==========================================================
             // REINICIO / MODAL
             // ==========================================================
-            function resetGame() {
+            function resetGame({ focusLetter = false } = {}) {
                 gameMessage.classList.remove('show');
+                gameSurface.inert = false;
                 initGame();
+                if (focusLetter) lettersGrid.querySelector('.letter-btn:not(:disabled)')?.focus({ preventScroll: true });
             }
 
             function hideModal() {
-                gameMessage.classList.remove('show');
+                resetGame({ focusLetter: true });
             }
 
             // ==========================================================
@@ -1319,18 +1392,24 @@
             // ==========================================================
             hintBtn.addEventListener('click', revealHint);
             resetBtn.addEventListener('click', resetGame);
-            msgBtn.addEventListener('click', resetGame);
-            gameMessage.addEventListener('click', (e) => {
-                if (e.target === gameMessage) hideModal();
-            });
+            msgBtn.addEventListener('click', () => resetGame({ focusLetter: true }));
 
             // Teclado físico: letras (A-Z y Ñ) y cerrar modal (Esc).
             // Sin atajos con letras para pista/reinicio: "H" y "R" son letras
             // del juego y deben adivinarse, no disparar acciones (si no, pulsar
             // R reiniciaba la partida en lugar de adivinar la letra).
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') hideModal();
+                if (e.key === 'Escape' && gameMessage.classList.contains('show')) {
+                    e.preventDefault();
+                    hideModal();
+                    return;
+                }
+                if (e.repeat) return;
                 if (/^[a-zñ]$/i.test(e.key)) {
+                    const active = document.activeElement;
+                    const isInteractiveControl = active.matches('button, a, input, select, textarea, [contenteditable="true"]')
+                        && !lettersGrid.contains(active);
+                    if (isInteractiveControl) return;
                     guessLetter(e.key.toLowerCase());
                 }
             });

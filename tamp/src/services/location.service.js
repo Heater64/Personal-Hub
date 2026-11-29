@@ -24,6 +24,7 @@ const SHARE_MS = 120000; // repite tu posición cada 2 min en uso
 const STALE_MS = 15 * 60000; // El latido nativo es cada 5 min; 15 min ya es una señal perdida
 const PARTNER_REFRESH_COOLDOWN_MS = 90_000;
 const partnerRefreshStates = new Map();
+const locationListeners = new Set();
 
 let self = null; // { userId, isAdmin }
 let sharingRevision = 0;
@@ -139,7 +140,8 @@ async function reportLocationUpdate(data, revision) {
 /** ¿La fila está lo bastante fresca para usarla? */
 export function isFresh(at) {
   const t = at ? Date.parse(at) : NaN;
-  return Number.isFinite(t) && Date.now() - t < STALE_MS;
+  const age = Date.now() - t;
+  return Number.isFinite(t) && age >= -60000 && age < STALE_MS;
 }
 
 /**
@@ -159,6 +161,18 @@ function deniedError(needsPrompt) {
   return err;
 }
 
+function nativeLocationGranted(permission) {
+  return permission?.location === 'granted' || permission?.coarseLocation === 'granted';
+}
+
+function locationErrorStatus(error) {
+  if (error?.code === 1) return error.needsPrompt ? 'prompt' : 'denied';
+  if (error?.code === 3) return 'timeout';
+  if (error?.code === 'OS-PLUG-GLOC-0007' || error?.code === 'OS-PLUG-GLOC-0009') return 'services-disabled';
+  if (error?.code === 'stale-position') return 'stale-position';
+  return 'error';
+}
+
 /**
  * Estado del permiso sin abrir ningún diálogo.
  * Devuelve 'granted' | 'prompt' | 'denied' | 'unknown'.
@@ -172,7 +186,8 @@ export async function locationPermissionState() {
     const mod = await import('@capacitor/geolocation').catch(() => null);
     try {
       const perm = await mod?.Geolocation?.checkPermissions();
-      if (perm?.location === 'granted' || perm?.location === 'denied') return perm.location;
+      if (nativeLocationGranted(perm)) return 'granted';
+      if (perm?.location === 'denied') return 'denied';
       return 'prompt';
     } catch {
       return 'unknown';
@@ -188,24 +203,28 @@ export async function locationPermissionState() {
 
 async function currentPosition({ prompt = false, fresh = false } = {}) {
   if (isNative()) {
-    const mod = await import('@capacitor/geolocation').catch(() => null);
-    if (mod) {
-      const { Geolocation } = mod;
-      try {
-        let perm = await Geolocation.checkPermissions();
-        // El diálogo del sistema solo sale si la persona lo pidió (su botón).
-        // Abrir la portada no debe abrir permisos por su cuenta.
-        if (perm.location !== 'granted' && prompt) perm = await Geolocation.requestPermissions();
-        if (perm.location !== 'granted') throw deniedError(perm.location !== 'denied');
-        return await Geolocation.getCurrentPosition({
-          enableHighAccuracy: fresh,
-          timeout: 12000,
-          maximumAge: fresh ? 0 : 60000,
-        });
-      } catch (err) {
-        if (err?.code === 1) throw err;
-        // Cualquier otro fallo cae al navegador antes de rendirse.
+    const { Geolocation } = await import('@capacitor/geolocation');
+    try {
+      let perm = await Geolocation.checkPermissions();
+      // La ubicación aproximada también es válida: no exige permiso preciso.
+      if (!nativeLocationGranted(perm) && prompt) perm = await Geolocation.requestPermissions();
+      if (!nativeLocationGranted(perm)) throw deniedError(perm.location !== 'denied');
+      const position = await Geolocation.getCurrentPosition({
+        enableHighAccuracy: fresh && perm.location === 'granted',
+        timeout: 12000,
+        maximumAge: fresh ? 0 : 60000,
+      });
+      return { ...position, locationPrecision: perm.location === 'granted' ? 'precise' : 'approximate' };
+    } catch (err) {
+      // El WebView no debe ocultar el fallo del proveedor nativo ni abrir otro
+      // diálogo. Normaliza los códigos que usa el resto de la aplicación.
+      if (err?.code === 'OS-PLUG-GLOC-0003') throw deniedError(false);
+      if (err?.code === 'OS-PLUG-GLOC-0010') {
+        const timeout = new Error('No se obtuvo una ubicación a tiempo');
+        timeout.code = 3;
+        throw timeout;
       }
+      throw err;
     }
   }
 
@@ -306,7 +325,7 @@ async function writeLocationRow(data, { coupleId, isAdmin, userId } = {}) {
         couple_id: coupleId,
         user_id: userId,
         data,
-        location_at: at,
+        location_at: data.location_at || at,
         sent_at: at,
         updated_at: at,
       },
@@ -332,7 +351,7 @@ async function writeLocationRow(data, { coupleId, isAdmin, userId } = {}) {
 }
 
 /** Escribe tu posición donde la otra persona puede leerla. */
-async function push({ userId, isAdmin, coupleId }, setStatus, { fresh = false } = {}) {
+async function push({ userId, isAdmin }, setStatus, { fresh = false, prompt = false } = {}) {
   if (!userId || !supabase) return false;
   const revision = sharingRevision;
   const owner = self;
@@ -342,15 +361,28 @@ async function push({ userId, isAdmin, coupleId }, setStatus, { fresh = false } 
   // «no comparte», nunca como «sin conexión».
   if (!ownSharingEnabled()) return false;
   try {
-    const pos = await currentPosition({ fresh });
+    // Un fallo al resolver la pareja no significa que sea una cuenta legada.
+    // Reintenta en cada latido y nunca publica en otra tabla por un error de red.
+    const coupleId = await resolveCoupleId();
     if (revision !== sharingRevision || self !== owner) return false;
+    const pos = await currentPosition({ fresh, prompt });
+    if (revision !== sharingRevision || self !== owner) return false;
+    const timestamp = pos.timestamp;
+    const age = Date.now() - timestamp;
+    if (!Number.isFinite(timestamp) || age > 60000 || age < -60000) {
+      const error = new Error('La lectura de ubicación está desactualizada');
+      error.code = 'stale-position';
+      throw error;
+    }
     const at = new Date().toISOString();
     const facts = await deviceFacts(pos);
-    if (revision !== sharingRevision || self !== owner) return false;
+    if (revision !== sharingRevision || self !== owner || !ownSharingEnabled()) return false;
     const data = {
       lat: Number(pos.coords.latitude.toFixed(5)),
       lng: Number(pos.coords.longitude.toFixed(5)),
       at,
+      location_at: new Date(timestamp).toISOString(),
+      ...(pos.locationPrecision ? { location_precision: pos.locationPrecision } : {}),
       user_id: userId,
       // El nombre y la foto viajan con la posición: la cuenta de ella no
       // puede leer la fila de `profiles` del admin (RLS), así que si esto
@@ -365,14 +397,15 @@ async function push({ userId, isAdmin, coupleId }, setStatus, { fresh = false } 
     // La propia se guarda entera en memoria: el panel calcula con ella sin
     // volver a encender el GPS cada minuto y el mapa enseña tus datos.
     if (revision !== sharingRevision || self !== owner) return false;
-    myLocation = data;
+    myLocation = toLocation(data, userId);
+    for (const listener of locationListeners) listener();
     if (coupleId) await reportLocationUpdate(data, revision);
     setStatus?.('ok');
     return true;
   } catch (err) {
     // 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT.
     // «prompt» es distinto de «denied»: todavía se puede pedir, con un botón.
-    setStatus?.(err?.code === 1 ? (err?.needsPrompt ? 'prompt' : 'denied') : 'error');
+    setStatus?.(locationErrorStatus(err));
     return false;
   }
 }
@@ -410,7 +443,7 @@ export function startLocationSharing({ userId, isAdmin, name, avatar } = {}, onS
   const owner = self.userId;
   void resolveCoupleId()
     .then(() => { if (self?.userId === owner) void push(self, onStatus); })
-    .catch(() => { if (self?.userId === owner) void push(self, onStatus); });
+    .catch(() => { if (self?.userId === owner) onStatus?.('error'); });
   shareTimer = setInterval(() => push(self, onStatus), SHARE_MS);
   onVisible = () => {
     if (document.visibilityState === 'visible') push(self, onStatus);
@@ -434,6 +467,7 @@ export async function publishSharingState(enabled) {
       ...myLocation,
       sharing: !!enabled,
       at: new Date().toISOString(),
+      location_at: myLocation.at,
       user_id: self.userId,
       name: self.name || myLocation.name || '',
       avatar: self.avatar || myLocation.avatar || '',
@@ -473,28 +507,13 @@ export function updateSharedIdentity({ name, avatar } = {}) {
 export async function requestLocationPermission(onStatus) {
   if (!self) return false;
 
-  if (isNative()) {
-    const mod = await import('@capacitor/geolocation').catch(() => null);
-    if (mod) {
-      try {
-        const perm = await mod.Geolocation.requestPermissions();
-        const granted = perm.location === 'granted';
-        if (granted) await push(self, onStatus);
-        onStatus?.(granted ? 'ok' : 'denied');
-        return granted;
-      } catch {
-        /* cae al camino del navegador */
-      }
-    }
-  }
-
   try {
     // Con gesto de por medio sí se puede abrir el diálogo del navegador.
     await currentPosition({ prompt: true });
     await push(self, onStatus);
     return true;
   } catch (err) {
-    onStatus?.(err?.code === 1 ? (err?.needsPrompt ? 'prompt' : 'denied') : 'error');
+    onStatus?.(locationErrorStatus(err));
     return false;
   }
 }
@@ -517,37 +536,49 @@ export function stopLocationSharing() {
 }
 
 /** Fuerza una lectura propia y se la pide al segundo miembro de la pareja. */
-export async function refreshBothLocations(onStatus, { forcePartner = false } = {}) {
-  if (!self?.userId) return { ok: false, reason: 'session' };
+export async function refreshBothLocations(onStatus, { forcePartner = false, promptOwn = false } = {}) {
+  const owner = self;
+  if (!owner?.userId) return { ok: false, reason: 'session' };
   await resolveCoupleId().catch(() => null);
+  // La resolución espera red: Inicio puede desmontarse y limpiar `self`.
+  if (self !== owner) return { ok: false, reason: 'session' };
   let locationStatus = '';
   return performLocationRefresh({
     updateOwn: async () => {
-      const updated = await push(self, status => {
+      if (self !== owner) return { updated: false, reason: 'session' };
+      if (!ownSharingEnabled()) return { updated: false, reason: 'sharing-disabled' };
+      const updated = await push(owner, status => {
         locationStatus = status;
         onStatus?.(status);
-      }, { fresh: true });
+      }, { fresh: true, prompt: promptOwn });
       return {
         updated: updated && !!myLocation,
-        location: myLocation,
+        location: self === owner ? myLocation : null,
         reason: locationStatus || 'location-unavailable',
       };
     },
     // La solicitud a la pareja no depende del permiso GPS de este dispositivo.
     // Al abrir varias pantallas seguidas, no mandes avisos repetidos al otro
     // móvil. El botón «Actualizar» puede saltarse el enfriamiento.
-    requestPartner: self.coupleId ? () => requestPartnerLocationRefresh({ force: forcePartner }) : null,
+    requestPartner: owner.coupleId ? () => {
+      if (self !== owner) return { sent: 0 };
+      return requestPartnerLocationRefresh({ force: forcePartner });
+    } : null,
   });
 }
 
 /** Lugares privados de la pareja: ambos pueden ver, añadir y borrar. */
 export async function fetchSharedPlaces() {
-  if (!self?.userId || !supabase || !(await resolveCoupleId().catch(() => null))) return [];
+  const owner = self;
+  if (!owner?.userId || !supabase) return [];
+  const coupleId = await resolveCoupleId().catch(() => null);
+  // Evita completar una lectura privada en una sesión distinta a la que la inició.
+  if (self !== owner || !coupleId) return [];
   const { data, error } = await supabase.from('couple_places')
     .select('id, name, latitude, longitude, radius_m, created_by, created_at')
-    .eq('couple_id', self.coupleId).eq('enabled', true).order('created_at', { ascending: true });
+    .eq('couple_id', coupleId).eq('enabled', true).order('created_at', { ascending: true });
   if (error) throw error;
-  return data || [];
+  return self === owner ? data || [] : [];
 }
 
 export async function addSharedPlace({ name, latitude, longitude, radius_m = 150 } = {}) {
@@ -621,32 +652,35 @@ export async function watchSharedPlaces(onChange) {
 
 /** Última posición conocida de la otra persona: { lat, lng, at, userId } o null. */
 export async function fetchPartnerLocation() {
-  if (!self?.userId || !supabase) return null;
+  const owner = self;
+  if (!owner?.userId || !supabase) return null;
   try {
-    if (self.coupleId) {
+    const coupleId = await resolveCoupleId();
+    if (self !== owner) return null;
+    if (coupleId) {
       const { data, error } = await supabase
         .from('couple_locations')
         .select('user_id, data, location_at, sent_at')
-        .eq('couple_id', self.coupleId)
-        .neq('user_id', self.userId)
+        .eq('couple_id', coupleId)
+        .neq('user_id', owner.userId)
         .order('sent_at', { ascending: false })
         .limit(1);
       if (error) throw error;
       const row = data?.[0];
-      if (!row?.data) return null;
+      if (self !== owner || !row?.data) return null;
       return toLocation({ ...row.data, location_at: row.location_at || row.data.location_at }, row.user_id);
     }
-    if (self.isAdmin) {
+    if (owner.isAdmin) {
       const { data, error } = await supabase
         .from('user_progress')
         .select('user_id, data, updated_at')
         .eq('type', 'location')
-        .neq('user_id', self.userId)
+        .neq('user_id', owner.userId)
         .order('updated_at', { ascending: false })
         .limit(1);
       if (error) throw error;
       const row = data?.[0];
-      if (!row?.data) return null;
+      if (self !== owner || !row?.data) return null;
       return toLocation(row.data, row.user_id);
     }
 
@@ -656,6 +690,7 @@ export async function fetchPartnerLocation() {
       .eq('id', ADMIN_ROW_ID)
       .maybeSingle();
     if (error) throw error;
+    if (self !== owner) return null;
     const loc = data?.data ? toLocation(data.data, data.data.user_id) : null;
     // Si la fila dice ser de esta misma cuenta, se escribió por error desde
     // este móvil: no es la otra persona y no debe pintarse como pareja.
@@ -666,29 +701,38 @@ export async function fetchPartnerLocation() {
   }
 }
 
+function optionalNumber(value) {
+  if (value == null || typeof value === 'boolean' || String(value).trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function toLocation(data, userId) {
-  const lat = Number(data?.lat);
-  const lng = Number(data?.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const lat = optionalNumber(data?.lat);
+  const lng = optionalNumber(data?.lng);
+  if (lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const at = data?.location_at || data?.at || null;
   return {
     lat,
     lng,
     // `at` es el momento de envío de la batería/red. Si existe, el mapa usa
     // la hora real de GPS: una última ubicación no puede aparentar actualidad
     // solo porque el servicio siguió enviando el porcentaje de batería.
-    at: data?.location_at || data?.at || null,
+    at,
+    stale: !isFresh(at),
     sentAt: data?.at || null,
-    locationAgeMs: Number.isFinite(Number(data?.location_age_ms)) ? Number(data.location_age_ms) : null,
+    locationAgeMs: optionalNumber(data?.location_age_ms),
+    location_precision: data?.location_precision || null,
     userId: data?.user_id || userId || null,
     name: data?.name || '',
     avatar: data?.avatar || '',
     // Datos del dispositivo: viajan con la posición, si el móvil los da.
-    battery: Number.isFinite(Number(data?.battery)) ? Number(data.battery) : null,
+    battery: optionalNumber(data?.battery),
     charging: data?.charging === true,
     net: data?.net || '',
-    mbps: Number.isFinite(Number(data?.mbps)) ? Number(data.mbps) : null,
-    speed: Number.isFinite(Number(data?.speed)) ? Number(data.speed) : null,
-    accuracy: Number.isFinite(Number(data?.accuracy)) ? Math.round(Number(data.accuracy)) : null,
+    mbps: optionalNumber(data?.mbps),
+    speed: optionalNumber(data?.speed),
+    accuracy: optionalNumber(data?.accuracy) == null ? null : Math.round(Number(data.accuracy)),
     // true = la fila la escribió el servicio en segundo plano del APK.
     bg: data?.bg === true,
     // false = su dueño ha dejado de compartir desde sus ajustes.
@@ -842,41 +886,43 @@ export function togetherInfo(me, partner) {
 }
 
 export function watchDistance(handler, { intervalMs = 60000 } = {}) {
+  const owner = self;
   let alive = true;
   let reading = false;
   let readAgain = false;
 
   const tick = async () => {
-    if (!alive) return;
+    if (!alive || self !== owner) return;
     if (reading) { readAgain = true; return; }
     reading = true;
     try {
       const partner = await fetchPartnerLocation();
-      if (!alive) return;
+      if (!alive || self !== owner) return;
       if (!partner) {
-        handler({ km: null, partner: null, partnerId: null, stale: false, me: fetchMyLocation() });
+        handler({ km: null, partner: null, partnerId: null, me: fetchMyLocation() });
         return;
       }
       // La primera vez el GPS puede tardar más que la lectura del otro lado.
       let me = fetchMyLocation();
       if (!me) {
         await new Promise(resolve => setTimeout(resolve, 1500));
-        if (!alive) return;
+        if (!alive || self !== owner) return;
         me = fetchMyLocation();
       }
-      const km = me ? distanceKm(me, partner) : null;
-      handler({ km, me, partner, partnerId: partner.userId, stale: !isFresh(partner.sentAt || partner.at) });
+      const km = me && partner.sharing !== false ? distanceKm(me, partner) : null;
+      handler({ km, me, partner, partnerId: partner.userId });
     } finally {
       reading = false;
       if (alive && readAgain) { readAgain = false; void tick(); }
     }
   };
 
+  locationListeners.add(tick);
   tick();
   const timer = setInterval(tick, intervalMs);
   let channel = null;
   void resolveCoupleId().then(coupleId => {
-    if (!alive || !coupleId) return;
+    if (!alive || self !== owner || !coupleId) return;
     channel = supabase.channel(`couple-location-${coupleId}-${self.userId}-${Date.now()}`)
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'couple_locations', filter: `couple_id=eq.${coupleId}`,
@@ -894,6 +940,7 @@ export function watchDistance(handler, { intervalMs = 60000 } = {}) {
 
   return () => {
     alive = false;
+    locationListeners.delete(tick);
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVis);
     if (channel) void supabase.removeChannel(channel);
@@ -902,5 +949,5 @@ export function watchDistance(handler, { intervalMs = 60000 } = {}) {
 
 /** Tu propia posición, la última que se escribió. */
 export function fetchMyLocation() {
-  return myLocation;
+  return myLocation ? { ...myLocation, stale: !isFresh(myLocation.at) } : null;
 }

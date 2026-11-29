@@ -91,6 +91,7 @@ export function renderSettings(ctx) {
       <p class="cy-muted">Nada se comparte por defecto. Puedes marcar solo lo que quieras enseñar y quitarlo cuando quieras.</p>
       <form data-form="sharing" class="cy-form">
         ${toggleRow('enabled', 'Permitir que vea lo marcado', sharing?.sharing_enabled === true)}
+        ${toggleRow('cycle_notifications_enabled', 'Avisar a tu pareja de algunos cambios del ciclo', sharing?.cycle_notifications_enabled === true, 'Solo con este permiso y si también están activos sus avisos de ciclo en Perfil. Desactivado por defecto.')}
         <fieldset class="cy-field">
           <legend>Qué puede ver</legend>
           <div class="cy-share-list">
@@ -108,7 +109,7 @@ export function renderSettings(ctx) {
           <span>Mensaje de apoyo (opcional)</span>
           <textarea class="cy-textarea" name="support_message" rows="2" maxlength="500" placeholder="Lo que quieras que lea cuando abra tu resumen">${escapeHtml(sharing?.support_message || '')}</textarea>
         </label>
-        <p class="cy-hint">Él nunca puede editar tus registros. Si desactivas el permiso, deja de verlos en la siguiente consulta.</p>
+        <p class="cy-hint">Tu pareja no puede editar tus registros. Si desactivas el permiso, dejará de verlos en la siguiente consulta.</p>
         <div class="cy-actions">
           <button type="submit" class="btn">Guardar permiso</button>
         </div>
@@ -151,6 +152,28 @@ export function renderSettings(ctx) {
 
 export function bindSettings(root, ctx) {
   setConfirmReload(() => ctx.reload());
+
+  // Convertimos las secciones existentes en categorías plegables sin
+  // reconstruir los formularios ni cambiar sus valores o permisos.
+  [...root.querySelectorAll(':scope > .cy-settings')].forEach((section, index) => {
+    const heading = section.querySelector('.cy-section-title');
+    if (!heading) return;
+    const details = document.createElement('details');
+    details.className = 'card cy-settings-fold';
+    details.open = index === 0;
+    const summary = document.createElement('summary');
+    summary.className = 'cy-settings-fold__summary';
+    summary.append(heading);
+    const chevron = document.createElement('span');
+    chevron.className = 'ic';
+    chevron.innerHTML = icon('chevron-down', 17);
+    summary.append(chevron);
+    const body = document.createElement('div');
+    body.className = 'cy-settings-fold__body';
+    while (section.firstChild) body.append(section.firstChild);
+    details.append(summary, body);
+    section.replaceWith(details);
+  });
 
   const on = (selector, event, handler) => {
     root.querySelector(selector)?.addEventListener(event, handler);
@@ -237,6 +260,7 @@ export function bindSettings(root, ctx) {
         enabled: form.elements.enabled.checked,
         fields,
         supportMessage: form.elements.support_message.value,
+        cycleNotificationsEnabled: form.elements.cycle_notifications_enabled.checked,
       });
       showToast(
         form.elements.enabled.checked ? 'Permiso guardado' : 'Deja de ver tus datos',

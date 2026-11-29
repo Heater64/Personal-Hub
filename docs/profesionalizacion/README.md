@@ -4,7 +4,7 @@ Seguimiento del objetivo de calidad visual, navegación, integración Android, r
 
 ## Estado general
 
-**En progreso.** Se ha tomado la línea base del repositorio y se ha abierto la auditoría. No se han modificado pantallas ni lógica de producto en esta fase inicial.
+**Auditoría cerrada con cobertura parcial y límites explícitos; profesionalización del producto sigue en progreso.** El inventario recoge 28 rutas y la matriz identifica qué se comprobó en navegador y qué queda pendiente. Se corrigieron problemas confirmados de fallbacks de imagen, cuadrícula de Inicio, navegación, contraste, accesibilidad, objetivos táctiles y controles en varias pantallas; la evidencia y limitaciones están anotadas en los documentos enlazados. No se pudo cubrir el segundo perfil ni todos los estados protegidos. Curiosidades se retiró con redirección de rutas antiguas; sus catálogos y referencias multimedia locales se conservan inactivos, sin cambios ni borrados remotos. OsitosWorld conserva sus ocho personajes y sus datos narrativos originales. No se probarán móviles desconectados. El cierre de auditoría no certifica la aplicación completa; las fases de diseño, navegación, rendimiento y perfeccionamiento continúan.
 
 ## Documentos
 

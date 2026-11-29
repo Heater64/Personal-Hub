@@ -125,6 +125,11 @@
             touch-action: manipulation;
         }
 
+        #gameCanvas:focus-visible {
+            outline: 3px solid #facc15;
+            outline-offset: 4px;
+        }
+
         .controls-hint {
             width: min(100%, 520px);
             margin: 10px auto 0;
@@ -135,6 +140,18 @@
             color: var(--ink-dim);
             font-size: 0.66rem;
             line-height: 1.45;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
         }
 
         @media (max-width: 600px) {
@@ -226,11 +243,13 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="360" height="360" tabindex="0" aria-label="Tres en Raya. Toca una casilla para poner tu X"></canvas>
+            <canvas id="gameCanvas" width="360" height="360" tabindex="0" aria-label="Tres en Raya. Enfocado: flechas para elegir casilla, Enter o Espacio para jugar, 1 a 9 para elegir y R para reiniciar."></canvas>
         </div>
 
+        <p class="sr-only" id="boardAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>Clic para poner tu X · La IA juega con O</span>
+            <span>Con el tablero enfocado: Flechas para mover · Enter/Espacio o 1–9 para jugar · R reinicia · Clic para jugar · La IA juega con O</span>
         </div>
     </div>
 
@@ -251,6 +270,8 @@
         const S = 360, CELL = S / 3;
 
         let board, playerTurn, over, diff, pWins, aWins, draws;
+        let activeCell = 4;
+        const boardAnnounce = document.getElementById('boardAnnounce');
         pWins = parseInt(localStorage.getItem('tresenrayaWins') || '0', 10);
         aWins = parseInt(localStorage.getItem('tresenrayaLosses') || '0', 10);
         draws = parseInt(localStorage.getItem('tresenrayaDraws') || '0', 10);
@@ -270,6 +291,7 @@
             board = Array(9).fill(0); // 0 vacío, 1 jugador, 2 IA
             playerTurn = true;
             over = false;
+            activeCell = 4;
             document.getElementById('gameMessage').classList.remove('show');
             draw();
         }
@@ -294,6 +316,7 @@
             const w = winner(board);
             if (w !== null) { endGame(w); return; }
             playerTurn = false;
+            updateBoardAnnouncement('Has colocado X. La IA está pensando');
             setTimeout(aiMove, 350);
         }
 
@@ -315,6 +338,7 @@
                 const w = winner(board);
                 if (w !== null) { endGame(w); return; }
                 playerTurn = true;
+                updateBoardAnnouncement('La IA ha colocado O');
             }
         }
 
@@ -356,7 +380,18 @@
             else if (w === 2) { aWins++; localStorage.setItem('tresenrayaLosses', aWins); icon = '💀'; title = 'Ha ganado la IA'; SFX.lose(); buzz([60, 40, 60]); }
             else { draws++; localStorage.setItem('tresenrayaDraws', draws); }
             updateTally();
+            updateBoardAnnouncement(title);
             showMessage(icon, title, `Tú: ${pWins} · IA: ${aWins} · Empates: ${draws}`);
+        }
+
+        function updateBoardAnnouncement(action = '') {
+            const rows = [0, 1, 2].map(r => `Fila ${r + 1}: ${[0, 1, 2].map(c => {
+                const cell = board[r * 3 + c];
+                return cell === 1 ? 'X' : cell === 2 ? 'O' : 'vacía';
+            }).join(', ')}`);
+            const turn = over ? 'Partida terminada' : playerTurn ? 'Tu turno' : 'Turno de la IA';
+            const selected = `Selección: fila ${Math.floor(activeCell / 3) + 1}, columna ${activeCell % 3 + 1}`;
+            boardAnnounce.textContent = [action, turn, selected, ...rows].filter(Boolean).join('. ');
         }
 
         function showMessage(icon, title, text) {
@@ -393,6 +428,11 @@
                     ctx.beginPath(); ctx.arc(x, y, 38, 0, Math.PI * 2); ctx.stroke();
                 }
             }
+            const selectedRow = Math.floor(activeCell / 3), selectedCol = activeCell % 3;
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(selectedCol * CELL + 5, selectedRow * CELL + 5, CELL - 10, CELL - 10);
+            updateBoardAnnouncement();
         }
 
         canvas.addEventListener('click', (e) => {
@@ -411,11 +451,22 @@
             playMove(Math.floor(y / CELL) * 3 + Math.floor(x / CELL));
         }, { passive: false });
 
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', resetGame);
+        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); canvas.focus({ preventScroll: true }); });
+        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); canvas.focus({ preventScroll: true }); });
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
+            if (e.repeat && (e.key === 'r' || e.key === 'R' || e.key === 'Enter' || e.key === ' ' || (e.key >= '1' && e.key <= '9'))) return;
             if (e.key === 'r' || e.key === 'R') resetGame();
-            if (e.key >= '1' && e.key <= '9') playMove(parseInt(e.key, 10) - 1);
+            if (e.key >= '1' && e.key <= '9') { activeCell = parseInt(e.key, 10) - 1; playMove(activeCell); }
+            const row = Math.floor(activeCell / 3), col = activeCell % 3;
+            if (e.key === 'ArrowLeft' && col > 0) activeCell--;
+            else if (e.key === 'ArrowRight' && col < 2) activeCell++;
+            else if (e.key === 'ArrowUp' && row > 0) activeCell -= 3;
+            else if (e.key === 'ArrowDown' && row < 2) activeCell += 3;
+            else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playMove(activeCell); return; }
+            else return;
+            e.preventDefault();
+            draw();
         });
 
         updateTally();

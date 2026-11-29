@@ -105,6 +105,7 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
   let places = [];
   let showNames = true;
   let centeredOnce = false;
+  let previousCoordinates = '';
   let movedByUser = false;
   let tileError = false;
   let tilesReady = false;
@@ -170,9 +171,10 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
     map.setView(START, 5);
 
     map.on('click', event => onPick?.({ lat: event.latlng.lat, lng: event.latlng.lng }));
-    map.on('dragstart zoomstart', event => {
-      if (event.originalEvent) movedByUser = true;
-    });
+    // Los eventos de zoom de Leaflet también pueden ser programáticos y no
+    // siempre incluyen originalEvent. Registra el gesto en el contenedor.
+    canvas.addEventListener('pointerdown', stopFollowing, { capture: true });
+    canvas.addEventListener('wheel', stopFollowing, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(invalidateSize);
       resizeObserver.observe(canvas);
@@ -180,6 +182,8 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
     requestAnimationFrame(() => requestAnimationFrame(invalidateSize));
     return map;
   }
+
+  function stopFollowing() { movedByUser = true; }
 
   function drawPickSelection() {
     if (!map || !L || !pickSelection) return;
@@ -213,11 +217,17 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
     }
 
     const points = [
-      me && Number.isFinite(me.lat) && Number.isFinite(me.lng) ? { ...me, __role: 'me' } : null,
+      me && me.sharing !== false && Number.isFinite(me.lat) && Number.isFinite(me.lng) ? { ...me, __role: 'me' } : null,
       partner && Number.isFinite(partner.lat) && Number.isFinite(partner.lng) && partner.sharing !== false
         ? { ...partner, __role: 'them' }
         : null,
     ].filter(Boolean);
+
+    // Un fix nuevo puede quedar fuera del encuadre de la caché inicial.
+    // Síguelo hasta que la persona haya decidido mover o ampliar el mapa.
+    const coordinates = points.map(p => `${p.__role}:${p.lat},${p.lng}`).join('|');
+    if (coordinates !== previousCoordinates && !movedByUser) centeredOnce = false;
+    previousCoordinates = coordinates;
 
     const mine = points.find(p => p.__role === 'me');
     const theirs = points.find(p => p.__role === 'them');
@@ -284,11 +294,13 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
 
   /* ---------- acciones ---------- */
 
+  /** Ubicaciones que de verdad se pueden encuadrar. */
+  const mappablePoints = () => [me, partner]
+    .filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.sharing !== false);
+
   const centerBoth = () => {
     if (!map) return;
-    const coordinates = [me, partner]
-      .filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.sharing !== false)
-      .map(p => [p.lat, p.lng]);
+    const coordinates = mappablePoints().map(p => [p.lat, p.lng]);
     if (coordinates.length > 1) map.fitBounds(coordinates, { padding: [72, 72], maxZoom: 15 });
     else if (coordinates.length === 1) map.setView(coordinates[0], 14);
     else if (places.length) map.fitBounds(places.map(p => [p.latitude, p.longitude]), { padding: [64, 64], maxZoom: 14 });
@@ -305,10 +317,6 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
     if (!places.length) { map.flyTo(START, 5); return; }
     map.fitBounds(places.map(p => [p.latitude, p.longitude]), { padding: [64, 64], maxZoom: 15 });
   };
-
-  /** Ubicaciones que de verdad se pueden encuadrar. */
-  const mappablePoints = () => [me, partner]
-    .filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.sharing !== false);
 
   if (!picker) {
     const namesButton = el.querySelector('[data-act="names"]');
@@ -370,6 +378,9 @@ export function createLocationMap({ picker = false, onPick = null } = {}) {
     focus(lat, lng, zoom = 15) { map?.setView([lat, lng], zoom); },
     dispose() {
       disposed = true;
+      clearTimeout(toastTimer);
+      canvas.removeEventListener('pointerdown', stopFollowing, { capture: true });
+      canvas.removeEventListener('wheel', stopFollowing);
       resizeObserver?.disconnect();
       resizeObserver = null;
       map?.remove();

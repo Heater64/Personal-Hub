@@ -42,17 +42,19 @@ function sheetHost(content) {
   });
 }
 
-export function importExternal(ctx, title) {
+export function importExternal(ctx, title, { openAfterSave = true } = {}) {
   if (!isAdmin()) {
     showToast('Solo el administrador puede añadir a la biblioteca', 'error');
     return;
   }
-  const existing = findMatch(title);
+  const existing = title?.tmdbId
+    ? state.catalog.find(item => Number(item.tmdbId) === Number(title.tmdbId) && item.tipo === title.tipo)
+    : null;
   if (existing) {
     showToast('Ya está en la biblioteca', 'info');
     closeSheets();
     ctx.openDetail(existing.id);
-    return;
+      return true;
   }
 
   const item = {
@@ -80,13 +82,15 @@ export function importExternal(ctx, title) {
       closeSheets();
       showToast(`«${item.titulo}» añadido a la biblioteca`, 'success');
       ctx.refresh();
-      ctx.openDetail(item.id);
+      if (openAfterSave) ctx.openDetail(item.id);
+      return true;
     } catch (error) {
       showToast(error?.message || 'No se pudo añadir a la biblioteca', 'error');
+      return false;
     }
   };
 
-  void save();
+  return save();
 }
 
 /* ==========================================
@@ -94,7 +98,9 @@ export function importExternal(ctx, title) {
    ========================================== */
 
 export function openExternalDetail(ctx, title) {
-  const existing = findMatch(title);
+  const existing = title?.tmdbId
+    ? state.catalog.find(item => Number(item.tmdbId) === Number(title.tmdbId) && item.tipo === title.tipo)
+    : null;
   if (existing) {
     ctx.openDetail(existing.id);
     return;

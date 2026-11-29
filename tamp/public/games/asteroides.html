@@ -119,6 +119,23 @@
             touch-action: none;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 560px);
             margin: 10px auto 0;
@@ -218,7 +235,7 @@
         <div class="game-header">
             <h1>Asteroides</h1>
             <div class="toolbar">
-                <button class="icon-btn" id="pauseBtn" title="Pausa" aria-label="Pausar">⏸️ Pausa</button>
+                <button class="icon-btn" id="pauseBtn" title="Pausa" aria-label="Pausar" disabled>⏸️ Pausa</button>
             </div>
             <span class="subtitle">Destruye las rocas · Sobrevive al espacio</span>
         </div>
@@ -231,11 +248,13 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Asteroides. Flechas para girar y empujar, espacio para disparar"></canvas>
+            <canvas id="gameCanvas" width="480" height="480" tabindex="0" aria-label="Tablero de Asteroides. Con el tablero enfocado: flechas girar o empujar, espacio disparar, P pausa"></canvas>
         </div>
 
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span>← → girar · ↑ empujar · Espacio disparar · P pausa · En móvil: arrastra para dirigir</span>
+            <span>Con el tablero enfocado: ← → girar · ↑ empujar · Espacio disparar · P pausa · En móvil: arrastra para dirigir</span>
         </div>
 
         <div class="actions">
@@ -243,7 +262,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText" aria-live="assertive" aria-atomic="true">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">¡Game Over!</h2>
@@ -252,18 +271,33 @@
         </div>
     </div>
 
+    <div class="game-message show" id="gameStart" role="dialog" aria-modal="true" aria-labelledby="gameStartTitle" aria-describedby="gameStartDescription">
+        <div class="game-message-content">
+            <div class="icon" aria-hidden="true">🚀</div>
+            <h2 id="gameStartTitle">Asteroides</h2>
+            <p id="gameStartDescription">Destruye las rocas y sobrevive. Cuando empiece, usa ←/→ para girar, ↑ para acelerar, Espacio para disparar y P para pausar.</p>
+            <button class="btn-primary" id="startBtn">▶ Jugar</button>
+        </div>
+    </div>
+
     <script>
     (() => {
         'use strict';
         const canvas = document.getElementById('gameCanvas');
+        const gameAnnounce = document.getElementById('gameAnnounce');
         const ctx = canvas.getContext('2d');
         const W = 480, H = 480;
 
-        let ship, rocks, bullets, particles, score, highScore, lives, level, running, paused, gameOver, lastTime, animId, invuln, angle, thrusting;
+        let ship, rocks, bullets, particles, score, highScore, lives, level, running = false, paused = false, gameOver = false, lastTime, animId, invuln, angle, thrusting;
         const pauseBtn = document.getElementById('pauseBtn');
+        const gameSurface = document.querySelector('.game-container');
 
         highScore = parseInt(localStorage.getItem('asteroidesHighScore') || '0', 10);
         document.getElementById('highScoreDisplay').textContent = highScore;
+
+        function announceGameStatus(message) {
+            gameAnnounce.textContent = message;
+        }
 
         function makeRock(x, y, size, vx, vy) {
             const pts = [];
@@ -284,17 +318,19 @@
             bullets = [];
         }
 
-        function resetGame() {
+        function resetGame({ start = true } = {}) {
             ship = { x: W / 2, y: H / 2, vx: 0, vy: 0 };
             angle = -Math.PI / 2;
             score = 0; lives = 3; level = 1;
             invuln = 1800;
-            running = true; paused = false; gameOver = false;
+            running = start; paused = false; gameOver = false;
             pauseBtn.textContent = '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', 'Pausar');
+            pauseBtn.disabled = !start;
             document.getElementById('gameMessage').classList.remove('show');
             startLevel();
             updateUI();
+            announceGameStatus(start ? 'Partida nueva. Puntuación: 0. 3 vidas.' : 'Tablero listo. Pulsa Jugar para empezar.');
         }
 
         function update(dt) {
@@ -345,6 +381,7 @@
                         }
                         if (score > highScore) { highScore = score; localStorage.setItem('asteroidesHighScore', highScore); SFX.record(); }
                         updateUI();
+                        announceGameStatus(`Asteroide destruido. Puntuación: ${score}. Récord: ${highScore}.`);
                     }
                 }
             }
@@ -361,6 +398,7 @@
                         buzz(30);
                         particles.push({ x: ship.x, y: ship.y, life: 40 });
                         document.getElementById('livesDisplay').textContent = lives;
+                        announceGameStatus(`Nave golpeada. Vidas restantes: ${lives}.`);
                         if (lives <= 0) { gameOverFn(); return; }
                     }
                 }
@@ -379,10 +417,14 @@
 
         function gameOverFn() {
             gameOver = true;
+            running = false;
+            pauseBtn.disabled = true;
+            pauseBtn.disabled = true;
             SFX.lose();
             buzz([60, 40, 60]);
             const record = score > 0 && score >= highScore;
             showMessage(record ? '🏆' : '💀', record ? '¡Nuevo récord!' : '¡Game Over!', `Puntuación: ${score} · Nivel: ${level} · Récord: ${highScore}`);
+            announceGameStatus(`Fin de partida. Puntuación: ${score}. Nivel: ${level}. Récord: ${highScore}.`);
         }
 
         function shoot() {
@@ -398,7 +440,14 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = 'Reintentar';
-            document.getElementById('gameMessage').classList.add('show');
+            const gameMessage = document.getElementById('gameMessage');
+            gameSurface.inert = true;
+            gameMessage.classList.add('show');
+            requestAnimationFrame(() => {
+                if (gameMessage.classList.contains('show')) {
+                    document.getElementById('msgBtn').focus({ preventScroll: true });
+                }
+            });
         }
 
         function updateUI() {
@@ -477,27 +526,52 @@
         }
 
         function togglePause() {
-            if (gameOver) return;
+            if (!running || gameOver) return;
             paused = !paused;
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             SFX.pause();
             draw();
         }
 
         pauseBtn.addEventListener('click', togglePause);
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
-        document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
+        document.getElementById('startBtn').addEventListener('click', () => {
+            document.getElementById('gameStart').classList.remove('show');
+            gameSurface.inert = false;
+            running = true;
+            pauseBtn.disabled = false;
+            canvas.focus({ preventScroll: true });
+            announceGameStatus('Partida iniciada. Puntuación: 0. 3 vidas.');
+        });
+        document.getElementById('msgBtn').addEventListener('click', () => {
+            document.getElementById('gameMessage').classList.remove('show');
+            gameSurface.inert = false;
+            resetGame();
+            canvas.focus({ preventScroll: true });
+        });
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            document.getElementById('gameStart').classList.remove('show');
+            gameSurface.inert = false;
+            resetGame();
+            SFX.click();
+            canvas.focus({ preventScroll: true });
+        });
 
         const keys = {};
         document.addEventListener('keydown', (e) => {
+            if (document.activeElement !== canvas) return;
             if (['ArrowLeft','ArrowRight','ArrowUp',' '].includes(e.key)) e.preventDefault();
             if (e.key === ' ' || e.key === 'Space') { shoot(); return; }
             if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { togglePause(); return; }
             keys[e.key] = true;
         });
         document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+        canvas.addEventListener('blur', () => {
+            for (const key of Object.keys(keys)) keys[key] = false;
+            thrusting = false;
+        });
 
         const baseUpdate = update;
         update = function (dt) {
@@ -541,7 +615,9 @@
         document.addEventListener('visibilitychange', () => { if (document.hidden && running && !paused && !gameOver) togglePause(); });
 
         particles = [];
-        resetGame();
+        resetGame({ start: false });
+        gameSurface.inert = true;
+        document.getElementById('startBtn').focus({ preventScroll: true });
         lastTime = 0;
         animId = requestAnimationFrame(loop);
 

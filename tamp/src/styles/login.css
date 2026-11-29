@@ -209,7 +209,10 @@
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-md);
-  transition: all var(--dur-smooth);
+  transition:
+    border-color var(--dur-smooth),
+    box-shadow var(--dur-smooth),
+    background-color var(--dur-smooth);
   box-sizing: border-box;
 }
 
@@ -217,6 +220,12 @@
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--accent-dim), 0 0 12px var(--accent-dim);
   background: var(--surface);
+}
+
+.form-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  transition: none;
 }
 
 .form-input.error {
@@ -230,6 +239,8 @@
 }
 
 .password-toggle {
+  width: 44px;
+  height: 44px;
   position: absolute;
   right: 12px;
   top: 50%;
@@ -238,10 +249,14 @@
   border: none;
   color: var(--text-2);
   cursor: pointer;
-  padding: 4px;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.password-wrapper .form-input {
+  padding-right: 56px;
 }
 
 /* ==========================================
@@ -260,7 +275,10 @@
   font-weight: 500;
   font-size: var(--fs-md);
   margin-top: 8px;
-  transition: all var(--dur-smooth);
+  transition:
+    background-color var(--dur-smooth),
+    transform var(--dur-smooth),
+    box-shadow var(--dur-smooth);
   border: none;
   cursor: pointer;
   font-family: inherit;
@@ -300,7 +318,7 @@
   text-align: center;
   margin-top: 24px;
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  color: var(--text-secondary);
   letter-spacing: 0.01em;
 }
 

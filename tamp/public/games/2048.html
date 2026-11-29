@@ -15,6 +15,18 @@
         /* 2048: el tablero es el protagonista, HUD compacto, móvil edge-to-edge */
         * { box-sizing: border-box; }
 
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         body {
             margin: 0;
             min-height: 100dvh;
@@ -259,10 +271,11 @@
         <div class="canvas-wrap">
             <canvas id="gameCanvas" width="420" height="420" tabindex="0" aria-label="Tablero de 2048. Flechas o desliza para mover las fichas"></canvas>
         </div>
+        <p class="sr-only" id="boardAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
 
         <div class="controls-hint" aria-label="Controles">
-            <span class="desktop-hint">Flechas / WASD · P pausa · R nueva partida</span>
-            <span class="mobile-hint">Desliza para mover · P pausa · R nueva partida</span>
+            <span class="desktop-hint">Con el tablero enfocado: Flechas/WASD mover · P pausa · R nueva partida</span>
+            <span class="mobile-hint">Desliza para mover · Enfoca el tablero para P pausa o R nueva partida</span>
         </div>
 
         <div class="actions">
@@ -316,6 +329,19 @@
             1024: '#edc53f', 2048: '#edc22e'
         };
         const TEXT = v => (v <= 4 ? '#776e65' : '#f9f6f2');
+        let lastBoardAnnouncement = '';
+
+        function updateBoardAnnouncement() {
+            const rows = grid.map((row, index) => {
+                const cells = row.map(value => value || 'vacía').join(', ');
+                return `Fila ${index + 1}: ${cells}`;
+            });
+            const announcement = `Tablero ${N} por ${N}. ${rows.join('. ')}.`;
+            if (announcement !== lastBoardAnnouncement) {
+                document.getElementById('boardAnnounce').textContent = announcement;
+                lastBoardAnnouncement = announcement;
+            }
+        }
 
         function emptyCells() {
             const out = [];
@@ -448,7 +474,8 @@
         }
 
         function draw() {
-            ctx.clearRect(0, 0, S, S);            const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg-deep') || '#0a0a0c';
+            ctx.clearRect(0, 0, S, S);
+            const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg-deep') || '#0a0a0c';
             ctx.fillStyle = bg;
             ctx.fillRect(0, 0, S, S);
             // fondo del tablero
@@ -468,6 +495,7 @@
                     ctx.fillText(v, x + CELL / 2, y + CELL / 2 + 1);
                 }
             }
+            updateBoardAnnouncement();
 
             // Overlay de pausa
             if (paused && !over) {
@@ -505,7 +533,8 @@
         document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
         document.getElementById('resetBtn').addEventListener('click', () => { resetGame(); SFX.click(); });
 
-        document.addEventListener('keydown', (e) => {
+        canvas.addEventListener('keydown', (e) => {
+            if (e.repeat) return;
             const k = e.key;
             if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(k)) e.preventDefault();
             if (k === 'r' || k === 'R') { resetGame(); return; }

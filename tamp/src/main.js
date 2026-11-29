@@ -63,13 +63,9 @@ const PAGES = {
   '/galeria': lazy(() => import('./pages/Rincon.js').then(m => m.RinconPage)),
   '/memes': lazy(() => import('./pages/Rincon.js').then(m => m.RinconPage)),
   '/audios': lazy(() => import('./pages/Rincon.js').then(m => m.RinconPage)),
-  '/curiosidades': lazy(() => import('./pages/Rincon.js').then(m => m.RinconPage)),
   '/minecraft': lazy(() => import('./pages/Minecraft.js').then(m => m.MinecraftPage)),
   '/canciones': lazy(() => import('./pages/Canciones.js').then(m => m.CancionesPage)),
   '/sentimientos': lazy(() => import('./pages/Sentimientos.js').then(m => m.SentimientosPage)),
-  '/sentimientos/historial': lazy(() =>
-    import('./pages/Sentimientos.js').then(m => m.HistorialEmocionalPage)
-  ),
   '/juegos': lazy(() => import('./pages/Juegos.js').then(m => m.JuegosPage)),
   '/juegos/online/:gameId': lazy(() => import('./pages/OnlineGame.js').then(m => m.OnlineGamePage)),
   // Un solo m�dulo de calendario. Los enlaces antiguos con `gift` o

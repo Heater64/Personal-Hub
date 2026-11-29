@@ -59,7 +59,6 @@ import {
 } from '../services/location.service.js';
 import { fetchPartnerProfile } from '../services/presence.service.js';
 import { openDeviceSettings } from '../services/device.service.js';
-import { openWidgetsSheet } from '../components/WidgetsSheet.js';
 import { initHomePortada } from '../components/HomePortada.js';
 import {
   saveDaysWidget,
@@ -380,18 +379,19 @@ function moodLabel(mood) {
  * toca ese día. El ánimo sale del store y la próxima fecha del registro de
  * fechas: aquí solo se pinta lo que ya calcularon sus dueños.
  */
-function todayCards(partnerMood = null) {
+function todayCards(partnerMood = null, partnerMoodStatus = 'loading') {
   const mood = readMood();
-  const moodCard = (value, label, empty, aria) => `
-    <button class="home-stat" type="button" data-route="/sentimientos" aria-label="${aria}">
-      <span class="home-stat__ic">${icon('smile', 17)}</span>
-      <span class="home-stat__num${value ? ' home-stat__num--emoji' : ''}">${value ? escapeHtml(value.emoji || '🙂') : '-'}</span>
-      <span class="home-stat__label">${escapeHtml(value ? moodLabel(value) : 'Sin registrar')}</span>
-      <span class="home-stat__sub">${value ? label : empty}</span>
+  const moodCard = (value, owner, status, empty, aria) => `
+    <button class="home-stat" type="button" data-route="/sentimientos" aria-label="${escapeHtml(aria)}">
+      <span class="home-stat__owner">${owner}</span>
+      <span class="home-stat__num${value ? ' home-stat__num--emoji' : ' home-stat__num--empty'}" aria-hidden="true">${value ? escapeHtml(value.emoji || '🙂') : '—'}</span>
+      <strong class="home-stat__label">${escapeHtml(value ? moodLabel(value) : status)}</strong>
+      <span class="home-stat__sub">${escapeHtml(value ? 'Registrado hoy' : empty)}</span>
+      ${!value && owner === 'Mi estado' && status === 'Sin registrar' ? '<span class="home-stat__action">Registrar estado</span>' : ''}
     </button>`;
   return `
-    ${moodCard(mood, 'Tu estado de hoy', 'Registra tu estado', 'Tu estado de ánimo de hoy')}
-    ${moodCard(partnerMood, 'Estado de hoy de tu pareja', 'Aún no ha registrado', 'Estado de ánimo de tu pareja')}
+    ${moodCard(mood, 'Mi estado', mood ? moodLabel(mood) : 'Sin registrar', mood ? 'Registrado hoy' : 'Registra cómo te sientes', 'Tu estado de hoy')}
+    ${moodCard(partnerMood, 'Su estado', partnerMood ? moodLabel(partnerMood) : partnerMoodStatus === 'loading' ? 'Cargando…' : partnerMoodStatus === 'error' ? 'No disponible' : 'Sin registrar', partnerMood ? 'Registrado hoy' : partnerMoodStatus === 'loading' ? 'Consultando el estado de hoy' : partnerMoodStatus === 'error' ? 'No se pudo actualizar' : 'Aún no ha registrado', 'Estado de hoy de tu pareja')}
   `;
 }
 
@@ -490,7 +490,7 @@ function tileMessage(message) {
   if (!message) return '';
   const snippet = String(message.note || message.message || '').trim();
   return `
-    <button class="tile" type="button" data-route="/openwhen">
+    <button class="tile tile--letter" type="button" data-route="/openwhen">
       <span class="tile__media">
         <span class="tile__fallback">💌</span>
         <span class="tile__chip">💌 Carta</span>
@@ -550,7 +550,7 @@ function tileSong(song) {
 /** Los tres atajos van en una sola fila: icono arriba y su nombre debajo. */
 function shortcutsHTML() {
   return `
-    <div class="home-shortcuts">
+    <div class="home-shortcuts" role="group" aria-label="Accesos rápidos">
       <button class="home-shortcut" type="button" data-route="/maldia" aria-label="Mal día: un abrazo cuando lo necesites">
         <span class="home-shortcut__ic">${icon('heart-handshake', 19)}</span>
         <span class="home-shortcut__body"><b>Mal día</b></span>
@@ -638,7 +638,7 @@ function watchSectionHTML() {
   if (!list.length) return '';
   return `
     <section class="home-watch-section" aria-label="Series que estás viendo">
-      <h2 class="section-title">Estás viendo
+    <h2 class="section-title">Seguir viendo
         <button class="link" type="button" data-route="/series">Ver series</button>
       </h2>
       <div class="home-watch__list">${list.map(watchCardHTML).join('')}</div>
@@ -723,6 +723,7 @@ function distancePanelHTML() {
       <div class="home-map__canvas">
         ${avatarCircle('me', { name: me.name, avatar: me.avatar })}
         <div class="home-map__dist">
+          <span class="home-map__eyebrow">Nuestra distancia</span>
           <strong id="homeDistanceValue">—</strong>
           <span id="homeDistanceLabel">Distancia</span>
           <small class="home-map__freshness" id="homeLocationFreshness">Esperando ubicaciones</small>
@@ -921,45 +922,6 @@ function initDistancePanel(page, onChange, router) {
 // tiene sentido dentro del APK, así que en el navegador no se pinta nada.
 // Una sola tarjeta: las miniaturas ocupaban media pantalla y no aportaban
 // nada que no esté ya dentro de la hoja.
-function widgetsSectionHTML() {
-  return `
-    <section class="home-widgets" aria-label="Widgets">
-      <button class="home-widgets__card" type="button" id="homeWidgetsOpen">
-        <span class="home-widgets__ico">${icon('phone', 19)}</span>
-        <span class="home-widgets__text">
-          <b>Widgets</b>
-          <span>Elige cuáles quieres en tu pantalla de inicio</span>
-        </span>
-        ${icon('chev', 18)}
-      </button>
-    </section>
-  `;
-}
-
-function initWidgetsSection(page, getAvatars, getLive) {
-  const btn = page.querySelector('#homeWidgetsOpen');
-  if (!btn) return;
-
-  btn.addEventListener('click', () => {
-    const { me, partner, stats, days, km, kmAt } = getAvatars?.() || {};
-    const live = getLive?.() || {};
-    openWidgetsSheet({
-      me,
-      partner,
-      days,
-      breakdown: stats,
-      km,
-      kmAt,
-      next: nextSpecialDate(),
-      mood: readMood(),
-      // El ciclo solo lo conoce la pantalla de ciclo; en el Inicio va vacío.
-      cycle: null,
-      watch: getContinueWatching()[0],
-      gifts: live.gifts || null,
-    });
-  });
-}
-
 // ==========================================
 // MAIN
 // ==========================================
@@ -967,6 +929,7 @@ export function HomePage(router) {
   const page = document.createElement('div');
   page.className = 'home-page';
   let partnerMood = null;
+  let partnerMoodStatus = 'loading';
 
   const daysSince = daysSinceAnniversary();
   const hour = hourInSpain(); // saludo según la hora de España (península)
@@ -1008,7 +971,7 @@ export function HomePage(router) {
 
   page.innerHTML = `
     <h1 class="sr-only">Inicio</h1>
-
+    <div class="home-content">
     <header class="home-topbar">
       <p class="home-topbar__greet">
         <span class="home-topbar__hi">${escapeHtml(saludo)},</span>
@@ -1035,7 +998,10 @@ export function HomePage(router) {
 
     ${frase ? `<p class="home-quote">«${escapeHtml(frase)}»</p>` : ''}
 
-    <div class="home-stats">${todayCards(partnerMood)}</div>
+    <section class="home-moods" aria-labelledby="homeMoodsTitle">
+      <h2 class="home-section-title" id="homeMoodsTitle">¿Cómo estamos hoy?</h2>
+      <div class="home-stats">${todayCards(partnerMood, partnerMoodStatus)}</div>
+    </section>
 
     ${shortcutsHTML()}
 
@@ -1048,18 +1014,20 @@ export function HomePage(router) {
 
     ${yearAgoHTML()}
 
-    <h2 class="section-title">Destacados de hoy
-      <button class="link" type="button" data-route="/rincon">Ver el Rincón</button>
-    </h2>
-
-    <div class="home-grid${continueList.length ? ' home-grid--three' : ''}">
-      ${tileMeme(meme)}
-      ${tileMessage(message)}
-      ${continueList.length ? '' : tileSeries(continueList, posters, continueFirst)}
-      ${tileSong(song)}
+    <section class="home-highlights" aria-labelledby="homeHighlightsTitle">
+      <header class="home-highlights__head">
+        <h2 class="home-section-title" id="homeHighlightsTitle">Destacados de hoy</h2>
+        <button class="link" type="button" data-route="/rincon">Ver Rincón ${icon('chev', 16)}</button>
+      </header>
+      ${yearAgoHTML()}
+      <div class="home-grid">
+        ${tileMeme(meme)}
+        ${tileMessage(message)}
+        ${continueList.length ? '' : tileSeries(continueList, posters, continueFirst)}
+        ${tileSong(song)}
+      </div>
+    </section>
     </div>
-
-    ${widgetsSectionHTML()}
   `;
 
   // Datos de los widgets: se guardan cada vez que cambian las caras o la
@@ -1067,7 +1035,6 @@ export function HomePage(router) {
   const widgetStats = togetherBreakdown(daysSince);
   // Sorpresas de hoy para la hoja de widgets (llegan después del primer
   // pintado; el Inicio las carga en diferido).
-  let widgetGifts = null;
 
   let widgetAvatars = {
     me: null,
@@ -1199,25 +1166,25 @@ export function HomePage(router) {
   const stopDistance = initDistancePanel(page, handleDistanceChange, router);
   const stopHeaderFaces = initHeaderFaces(page);
 
-  // Pestaña de widgets (solo existe dentro del APK)
-  initWidgetsSection(
-    page,
-    () => widgetAvatars,
-    () => ({ gifts: widgetGifts })
-  );
-
   // ===== Portada: las fotos de «días juntos» =====
   // La lista es de la pareja (sql/031), así que lo que se añade o se quita en
   // un móvil aparece en el otro. El componente lleva la rotación (5 s) y la
   // hoja para añadir y quitar; aquí solo se monta y se recoge al salir.
   const ownMoodUserId = String(userStore.getUser()?.id || '');
   const refreshPartnerMood = async () => {
-    const rows = await db.getMoodsForDate(todayISO());
-    if (!page.isConnected) return;
-    const row = rows.find(item => String(item.user_id || '') !== ownMoodUserId);
-    partnerMood = row ? moodStore.resolveMood(row) : null;
+    try {
+      const rows = await db.getMoodsForDate(todayISO());
+      if (!page.isConnected) return;
+      const row = rows.find(item => String(item.user_id || '') !== ownMoodUserId);
+      partnerMood = row ? moodStore.resolveMood(row) : null;
+      partnerMoodStatus = 'ready';
+    } catch (err) {
+      if (!page.isConnected) return;
+      partnerMoodStatus = 'error';
+      console.warn('[home] Could not refresh partner mood:', err?.message || err);
+    }
     const stats = page.querySelector('.home-stats');
-    if (stats) stats.innerHTML = todayCards(partnerMood);
+    if (stats) stats.innerHTML = todayCards(partnerMood, partnerMoodStatus);
   };
   const stopPartnerMoodUpdates = onMoodChange(mood => {
     if (String(mood?.user_id || '') === ownMoodUserId || mood?.date !== todayISO()) return;
@@ -1251,7 +1218,7 @@ export function HomePage(router) {
       persistDays(total);
       persistCountdown();
       const stats = page.querySelector('.home-stats');
-      if (stats) stats.innerHTML = todayCards(partnerMood);
+      if (stats) stats.innerHTML = todayCards(partnerMood, partnerMoodStatus);
       const eventSlot = page.querySelector('#homeSpecialEventSlot');
       if (eventSlot) eventSlot.innerHTML = todayEventBanner();
       // Espera las fechas sincronizadas para detectar también aniversarios y
@@ -1297,7 +1264,6 @@ export function HomePage(router) {
         if (seriesTile) {
           stopRotation();
           seriesTile.remove();
-          grid.classList.add('home-grid--three');
         }
       }
       persistWatching();
@@ -1329,7 +1295,7 @@ export function HomePage(router) {
   // no necesita temporizadores ni repintar cada vez que se recupera el foco.
   const unsubscribeMood = moodStore.subscribe(() => {
     const stats = page.querySelector('.home-stats');
-    if (stats) stats.innerHTML = todayCards(partnerMood);
+    if (stats) stats.innerHTML = todayCards(partnerMood, partnerMoodStatus);
     persistMood();
   });
 
@@ -1343,7 +1309,6 @@ export function HomePage(router) {
       return todayCalendarGifts();
     })
     .then(count => {
-      widgetGifts = { total: count.total, pending: count.pending };
       if (isNative()) {
         trackWidgetSave(saveGiftsWidget(count));
       }
@@ -1360,7 +1325,7 @@ export function HomePage(router) {
         </span>
         <span class="chev">${icon('chev', 18)}</span>
       `;
-      page.querySelector('.home-stats')?.after(banner);
+      page.querySelector('#homeSpecialEventSlot')?.after(banner);
     })
     .catch(() => {
       /* sin catálogo: sin aviso */

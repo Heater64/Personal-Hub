@@ -124,6 +124,23 @@
             touch-action: none;
         }
 
+        canvas:focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 4px;
+        }
+
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
         .controls-hint {
             width: min(100%, 560px);
             margin: 10px auto 0;
@@ -276,11 +293,13 @@
         </div>
 
         <div class="canvas-wrap">
-            <canvas id="gameCanvas" width="320" height="640" tabindex="0" aria-label="Tablero de Tetris. Flechas para mover y rotar, espacio para soltar"></canvas>
+            <canvas id="gameCanvas" width="320" height="640" tabindex="0" aria-label="Tablero de Tetris. Con el tablero enfocado: flechas mover o bajar, flecha arriba rotar, espacio soltar"></canvas>
         </div>
 
+        <p class="sr-only" id="gameAnnounce" role="status" aria-live="polite" aria-atomic="true"></p>
+
         <div class="controls-hint" aria-label="Controles">
-            <span class="desktop-hint">← → mover · ↑ rotar · ↓ bajar · Espacio soltar · P pausa</span>
+            <span class="desktop-hint">Con el tablero enfocado: ← → mover · ↑ rotar · ↓ bajar · Espacio soltar · P pausa</span>
             <span class="mobile-hint">Desliza para mover · ↑ rotar · ↓ bajar · Botones táctiles</span>
         </div>
 
@@ -296,7 +315,7 @@
         </div>
     </div>
 
-    <div class="game-message" id="gameMessage">
+    <div class="game-message" id="gameMessage" role="alertdialog" aria-modal="true" aria-labelledby="msgTitle" aria-describedby="msgText">
         <div class="game-message-content">
             <div class="icon" id="msgIcon">💀</div>
             <h2 id="msgTitle">¡Game Over!</h2>
@@ -309,6 +328,8 @@
     (() => {
         'use strict';
         const canvas = document.getElementById('gameCanvas');
+        const gameSurface = document.querySelector('.game-container');
+        const gameAnnounce = document.getElementById('gameAnnounce');
         const ctx = canvas.getContext('2d');
         const COLS = 10, ROWS = 20, CELL = 32;
         const W = COLS * CELL, H = ROWS * CELL;
@@ -337,6 +358,10 @@
 
         highScore = parseInt(localStorage.getItem('tetrisHighScore') || '0', 10);
         highScoreDisplay.textContent = highScore;
+
+        function announceGameStatus(message) {
+            gameAnnounce.textContent = message;
+        }
 
         function newPiece() {
             // Centrar según la pieza ACTUAL (la que se dibuja), no según la
@@ -407,6 +432,7 @@
                     SFX.record();
                 }
                 updateUI();
+                announceGameStatus(`${cleared} ${cleared === 1 ? 'línea completada' : 'líneas completadas'}. Puntuación: ${score}. Récord: ${highScore}.`);
             }
         }
 
@@ -447,6 +473,7 @@
             buzz([60, 40, 60]);
             const record = score > 0 && score >= highScore;
             showMessage(record ? '🏆' : '💀', record ? '¡Nuevo récord!' : '¡Game Over!', `Puntuación: ${score} · Líneas: ${lines} · Récord: ${highScore}`);
+            announceGameStatus(`Fin de partida. Puntuación: ${score}. Líneas: ${lines}. Récord: ${highScore}.`);
         }
 
         function showMessage(icon, title, text) {
@@ -454,10 +481,18 @@
             document.getElementById('msgTitle').textContent = title;
             document.getElementById('msgText').textContent = text;
             document.getElementById('msgBtn').textContent = 'Reintentar';
-            document.getElementById('gameMessage').classList.add('show');
+            const gameMessage = document.getElementById('gameMessage');
+            gameSurface.inert = true;
+            gameMessage.classList.add('show');
+            requestAnimationFrame(() => {
+                if (gameMessage.classList.contains('show')) {
+                    document.getElementById('msgBtn').focus({ preventScroll: true });
+                }
+            });
         }
 
         function resetGame() {
+            gameSurface.inert = false;
             board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
             score = 0; lines = 0; level = 1;
             started = false; paused = false; gameOver = false;
@@ -471,6 +506,7 @@
             startBtn.textContent = '▶ Jugar';
             updateUI();
             draw();
+            announceGameStatus('Partida nueva. Pulsa Jugar para comenzar.');
         }
 
         function startGame() {
@@ -486,6 +522,8 @@
             document.getElementById('gameMessage').classList.remove('show');
             updateUI();
             draw();
+            announceGameStatus('Partida iniciada.');
+            canvas.focus({ preventScroll: true });
         }
 
         function updateUI() {
@@ -582,20 +620,33 @@
             pauseBtn.textContent = paused ? '▶️ Reanudar' : '⏸️ Pausa';
             pauseBtn.setAttribute('aria-label', paused ? 'Reanudar' : 'Pausar');
             pauseBtn.title = paused ? 'Reanudar' : 'Pausar';
+            announceGameStatus(paused ? 'Partida en pausa.' : 'Partida reanudada.');
             SFX.pause();
             draw();
         }
 
         // --- Input ---
         pauseBtn.addEventListener('click', togglePause);
-        startBtn.addEventListener('click', () => { started && !gameOver ? resetGame() : startGame(); });
-        document.getElementById('msgBtn').addEventListener('click', () => { document.getElementById('gameMessage').classList.remove('show'); resetGame(); });
+        startBtn.addEventListener('click', () => { started && !gameOver ? resetGame() : startGame(); canvas.focus({ preventScroll: true }); });
+        document.getElementById('msgBtn').addEventListener('click', () => {
+            document.getElementById('gameMessage').classList.remove('show');
+            resetGame();
+            canvas.focus({ preventScroll: true });
+        });
 
         let keyLock = {};
         document.addEventListener('keydown', (e) => {
             const k = e.key;
+            const gameMessage = document.getElementById('gameMessage');
+            if (k === 'Escape' && gameMessage.classList.contains('show')) {
+                gameMessage.classList.remove('show');
+                gameSurface.inert = false;
+                startBtn.focus({ preventScroll: true });
+                return;
+            }
+            if (document.activeElement !== canvas) return;
             if (['ArrowLeft','ArrowRight','ArrowDown','ArrowUp',' ','Space'].includes(k)) e.preventDefault();
-            if (k === 'p' || k === 'P' || k === 'Escape') { togglePause(); return; }
+            if (k === 'p' || k === 'P' || k === 'Escape') { e.preventDefault(); togglePause(); return; }
             if (!started || paused || gameOver) return;
             if (k === 'ArrowLeft' || k === 'a' || k === 'A') { move(-1); }
             else if (k === 'ArrowRight' || k === 'd' || k === 'D') { move(1); }

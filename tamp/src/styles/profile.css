@@ -130,8 +130,9 @@
 
 .prof-name-edit {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  box-sizing: border-box;
   border: 1px solid transparent;
   border-radius: var(--r-full);
   background: transparent;
@@ -412,6 +413,7 @@
 .prof-seg-btn {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -447,7 +449,7 @@
   position: relative;
   flex-shrink: 0;
   width: 52px;
-  height: 32px;
+  height: 44px;
   cursor: pointer;
 }
 
@@ -462,7 +464,7 @@
 
 .prof-toggle-slider {
   position: absolute;
-  inset: 0;
+  inset: 6px 0;
   border-radius: var(--r-full);
   background: var(--theme-surface-pressed);
   border: 1px solid var(--theme-divider-strong);
@@ -542,7 +544,8 @@
 .prof-btn--sm {
   flex: none;
   margin: 0 var(--sp-16) var(--sp-16);
-  min-height: 40px;
+  min-height: 44px;
+  box-sizing: border-box;
   font-size: var(--fs-xs);
 }
 
@@ -721,6 +724,8 @@
 .prof-days-edit {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
   gap: 5px;
   padding: 6px 12px;
   border: 1px solid var(--theme-divider-strong);

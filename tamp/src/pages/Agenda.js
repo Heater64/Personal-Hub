@@ -13,7 +13,8 @@ import { todayISO } from '../utils/format.js';
 import { userStore } from '../stores/user.store.js';
 import { renderPageHeader } from '../components/PageHeader.js';
 import { emptyStateHTML, skeletonHTML } from '../components/states.js';
-import { icon } from '../components/ui.js';
+import { icon, openSheet, closeSheets, toast } from '../components/ui.js';
+import { pushOverlayHistory, finalizeOverlayClose } from '../utils/overlayHistory.js';
 import { loadGiftsCatalog } from '../services/gifts.service.js';
 
 const DAY = 86400000;
@@ -36,7 +37,8 @@ const KINDS = {
     subtitle: 'Un espacio para los días difíciles.',
     action: 'Anotar cómo me sentí',
     emptyTitle: 'Aún no hay registros',
-    emptyText: 'Cuando tengas un mal día, anótalo aquí. Sirve para entenderte y para que tu pareja sepa cómo acompañarte.',
+    emptyText:
+      'Cuando tengas un mal día, anótalo aquí. Sirve para entenderte y para que tu pareja sepa cómo acompañarte.',
     icon: 'heart',
     one: 'registro',
     plural: 'registros',
@@ -66,7 +68,7 @@ const FEELING_STATE_OPTIONS = Object.fromEntries(
 const dayDate = day => new Date(`${day}T12:00:00Z`);
 const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1);
 
-const dateFormat = (options) => new Intl.DateTimeFormat('es-ES', { ...options, timeZone: 'UTC' });
+const dateFormat = options => new Intl.DateTimeFormat('es-ES', { ...options, timeZone: 'UTC' });
 const FORMAT = {
   month: dateFormat({ month: 'long', year: 'numeric' }),
   day: dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }),
@@ -105,18 +107,986 @@ function options(values, current) {
     .join('');
 }
 
+/* ==========================================
+   MAL DÍA — diario compartido
+   La pantalla vive aquí para conservar la arquitectura (un solo módulo
+   para el calendario y el diario, ver tests/tamp-agenda.test.js), pero
+   tiene su propio estado y su propio lenguaje visual.
+   ========================================== */
+
+const MD_STATES = {
+  pendiente: { label: 'Pendiente' },
+  hablado: { label: 'Hablado' },
+  resuelto: { label: 'Resuelto' },
+};
+
+const MD_CLOUD = `
+  <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <path d="M14.6 35h19.8a8.4 8.4 0 0 0 .9-16.75A12.4 12.4 0 0 0 12 22.3 6.9 6.9 0 0 0 14.6 35Z"/>
+  </svg>`;
+
+function mdCachedUsers() {
+  try {
+    const list = JSON.parse(localStorage.getItem('ph.data.users') || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function mdTime(row) {
+  if (row.clock) return row.clock.slice(0, 5);
+  const created = row.created_at ? new Date(row.created_at) : null;
+  if (!created || Number.isNaN(created.getTime())) return '';
+  return created.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
+function mdMonthLabel(key) {
+  return capitalize(FORMAT.month.format(new Date(`${key}-01T12:00:00Z`)))
+    .replace(' de ', ' ')
+    .toUpperCase();
+}
+
+const mdLongDate = day =>
+  `${capitalize(FORMAT.weekday.format(dayDate(day)))}, ${FORMAT.day.format(dayDate(day))}`;
+
+function mdStateHTML(state) {
+  const info = MD_STATES[state] || MD_STATES.pendiente;
+  const mark =
+    state === 'resuelto' ? icon('check', 14) : '<i class="md-state__dot" aria-hidden="true"></i>';
+  return `<span class="md-state is-${state}">${mark}<span>${info.label}</span></span>`;
+}
+
+function mdFocusables(root) {
+  return [
+    ...root.querySelectorAll(
+      'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])'
+    ),
+  ].filter(el => el.offsetParent !== null || el === document.activeElement);
+}
+
+function mdGuardOverlay(node, onEscape) {
+  const onKey = event => {
+    // Una hoja o un menú encima tienen su propio Escape y su propio Tab.
+    if (document.getElementById('overlays')?.children.length) return;
+    if (document.activeElement?.closest('.md-menu')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const items = mdFocusables(node);
+    if (!items.length) {
+      event.preventDefault();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!node.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  return () => document.removeEventListener('keydown', onKey);
+}
+
+function renderMalDia() {
+  const meta = KINDS.feeling;
+  const page = document.createElement('section');
+  page.className = 'md-page';
+
+  const own = userStore.getUser()?.id;
+  const ownName = (userStore.getUser()?.name || '').trim();
+  const people = mdCachedUsers();
+
+  let rows = [];
+  let loaded = false;
+  let active = true;
+  let lastLoaded = 0;
+  let revision = 0;
+  let filter = 'todos';
+  let trash = false;
+  let readingId = '';
+
+  const authorFor = row => {
+    if (row.author_id === own) return ownName || 'Tú';
+    const cached = people.find(person => person && person.id === row.author_id)?.name;
+    return String(cached || '').trim() || 'Tu pareja';
+  };
+
+  const canEdit = row => row.author_id === own;
+
+  const actions = `
+    <button type="button" class="icon-btn" data-refresh aria-label="Actualizar registros" title="Actualizar registros">${icon('refresh', 20)}</button>
+    <button type="button" class="icon-btn" data-archive aria-pressed="false" aria-label="Abrir el archivo" title="Registros archivados">${icon('archive', 20)}</button>
+  `;
+
+  page.innerHTML = `
+    ${renderPageHeader({ title: meta.title, subtitle: meta.subtitle, actions })}
+    <section class="md-intro" data-intro aria-labelledby="mdIntroTitle">
+      <div class="md-intro__top">
+        <span class="md-intro__icon" aria-hidden="true">${MD_CLOUD}</span>
+        <h2 class="md-intro__title" id="mdIntroTitle">No todos los días son fáciles</h2>
+      </div>
+      <p class="md-intro__text">Un lugar para expresar lo que te ha afectado, a tu ritmo.</p>
+      <button type="button" class="btn md-intro__cta" data-new>${icon('plus', 18)}<span>Anotar cómo me sentí</span></button>
+      <p class="md-intro__privacy">${icon('lock', 12)}<span>${esc(meta.privateNote)}</span></p>
+    </section>
+    <section class="md-journal" aria-labelledby="mdJournalTitle">
+      <div class="md-journal__head">
+        <h2 class="md-journal__title" id="mdJournalTitle" data-heading>Nuestro diario</h2>
+        <span class="md-journal__count" data-total aria-live="polite"></span>
+      </div>
+      <div class="md-filters" data-filters role="group" aria-label="Filtrar registros"></div>
+      <p class="md-archive-note" data-note hidden>Puedes recuperar un registro durante 30 días.</p>
+      <div class="md-groups" data-list></div>
+    </section>
+  `;
+
+  const el = selector => page.querySelector(selector);
+  const list = el('[data-list]');
+
+  /* ---------- lectura ---------- */
+
+  let readerEl = null;
+  let readerUnlock = null;
+  let readerClose = null;
+  let readerFocus = null;
+
+  function readerHTML(row) {
+    const time = mdTime(row);
+    const menu = canEdit(row)
+      ? `<button type="button" class="icon-btn" data-menu="${esc(row.id)}" aria-label="Opciones del registro" aria-haspopup="true" aria-expanded="false">${icon('more', 20)}</button>`
+      : '<span class="md-overlay__spacer"></span>';
+    return `
+      <div class="md-overlay__bar">
+        <button type="button" class="icon-btn" data-close aria-label="Volver al diario">${icon('back', 20)}</button>
+        <span class="md-overlay__label">Registro</span>
+        ${menu}
+      </div>
+      <div class="md-overlay__scroll">
+        <article class="md-reader__card">
+          <p class="md-reader__date">${esc(mdLongDate(row.day))}${time ? ` · ${esc(time)}` : ''}</p>
+          <p class="md-reader__author">${esc(authorFor(row))}</p>
+          <h2 class="md-reader__title" id="mdReaderTitle">${esc(row.title)}</h2>
+          ${row.detail ? `<div class="md-reader__body">${esc(row.detail)}</div>` : ''}
+          <div class="md-reader__foot" data-reader-state>${mdStateHTML(row.state)}</div>
+        </article>
+      </div>
+    `;
+  }
+
+  function openReader(row) {
+    if (!row || readerEl) return;
+    readingId = row.id;
+    readerFocus = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.className = 'md-overlay md-reader';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'mdReaderTitle');
+    overlay.innerHTML = readerHTML(row);
+    overlay.addEventListener('click', event => {
+      if (event.target.closest('[data-close]')) {
+        closeReader();
+        return;
+      }
+      const menuButton = event.target.closest('[data-menu]');
+      if (menuButton) {
+        const current = rows.find(item => item.id === menuButton.dataset.menu);
+        if (current) openActions(current, menuButton);
+      }
+    });
+    readerEl = overlay;
+    readerUnlock = mdGuardOverlay(overlay, () => closeReader());
+    readerClose = () => closeReader();
+    document.body.append(overlay);
+    document.body.classList.add('md-locked');
+    pushOverlayHistory(readerClose);
+    overlay.querySelector('[data-close]')?.focus({ preventScroll: true });
+  }
+
+  function closeReader({ silent = false } = {}) {
+    if (!readerEl) return;
+    const node = readerEl;
+    const close = readerClose;
+    const id = readingId;
+    const previous = readerFocus;
+    readerEl = null;
+    readingId = '';
+    document.body.classList.remove('md-locked');
+    node.remove();
+    if (readerUnlock) readerUnlock();
+    readerUnlock = null;
+    if (close) finalizeOverlayClose(close);
+    readerClose = null;
+    readerFocus = null;
+    if (silent) return;
+    // Si el diario se repintó mientras se leía, el botón original ya no
+    // existe: se devuelve el foco al mismo registro en la lista nueva.
+    const target = previous?.isConnected
+      ? previous
+      : page.querySelector(
+          `[data-read="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id}"]`
+        );
+    target?.focus({ preventScroll: true });
+  }
+
+  /* ---------- editor ---------- */
+
+  let editorEl = null;
+  let editorUnlock = null;
+  let editorHistoryClose = null;
+  let editorFocus = null;
+  let editorInitial = null;
+  let editorDirty = false;
+  let editorSaving = false;
+
+  function formValues(form) {
+    return {
+      title: form.elements.title.value,
+      detail: form.elements.detail.value,
+      day: form.elements.day.value,
+      clock: form.elements.clock.value,
+      state: form.elements.state.value,
+    };
+  }
+
+  function valuesChanged() {
+    if (!editorEl || !editorInitial) return false;
+    const now = formValues(editorEl.querySelector('form'));
+    return Object.keys(editorInitial).some(key => now[key] !== editorInitial[key]);
+  }
+
+  function confirmDiscard(fromHistory) {
+    if (fromHistory) {
+      editorHistoryClose = () => closeEditor({ fromHistory: true });
+      pushOverlayHistory(editorHistoryClose);
+    }
+    openSheet('¿Descartar este registro?', sheet => {
+      const text = document.createElement('p');
+      text.className = 'md-sheet-text';
+      text.textContent =
+        'Lo que has escrito no se guarda. Puedes seguir escribiendo si quieres terminar.';
+      const buttons = document.createElement('div');
+      buttons.className = 'md-sheet-actions';
+      buttons.innerHTML = `
+        <button type="button" class="btn" data-keep>Seguir escribiendo</button>
+        <button type="button" class="btn-soft" data-discard>Descartar</button>
+      `;
+      buttons.querySelector('[data-keep]').onclick = () => closeSheets();
+      buttons.querySelector('[data-discard]').onclick = () => {
+        closeSheets();
+        closeEditor({ skipConfirm: true });
+      };
+      sheet.append(text, buttons);
+    });
+  }
+
+  function closeEditor({ skipConfirm = false, fromHistory = false } = {}) {
+    if (!editorEl) return;
+    if (!skipConfirm && editorDirty) {
+      confirmDiscard(fromHistory);
+      return;
+    }
+    const node = editorEl;
+    const close = editorHistoryClose;
+    editorEl = null;
+    document.body.classList.remove('md-locked');
+    node.remove();
+    if (editorUnlock) editorUnlock();
+    editorUnlock = null;
+    if (close) finalizeOverlayClose(close);
+    editorHistoryClose = null;
+    if (editorFocus?.isConnected) editorFocus.focus({ preventScroll: true });
+    editorFocus = null;
+    editorInitial = null;
+  }
+
+  function openEditor(row = null) {
+    if (editorEl) return;
+    closeReader({ silent: true });
+    const today = todayISO();
+    const initial = {
+      title: row?.title || '',
+      detail: row?.detail || '',
+      day: row?.day || today,
+      clock: row?.clock?.slice(0, 5) || '',
+      state: row?.state || 'pendiente',
+    };
+    editorInitial = initial;
+    editorDirty = false;
+    editorSaving = false;
+    editorFocus = document.activeElement;
+    const showMore =
+      initial.day !== today || Boolean(initial.clock) || initial.state !== 'pendiente';
+
+    const overlay = document.createElement('div');
+    overlay.className = 'md-overlay md-editor';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'mdEditorTitle');
+    overlay.innerHTML = `
+      <div class="md-overlay__bar">
+        <button type="button" class="icon-btn" data-close aria-label="Volver al diario">${icon('back', 20)}</button>
+        <span class="md-overlay__label">${row ? 'Editar registro' : 'Nuevo registro'}</span>
+        <span class="md-overlay__spacer"></span>
+      </div>
+      <div class="md-overlay__scroll">
+        <form class="md-form" novalidate>
+          <header class="md-form__head">
+            <h2 id="mdEditorTitle">¿Qué ha pasado?</h2>
+            <p>Escribe a tu ritmo.</p>
+          </header>
+          <label class="md-field">
+            <span>Título</span>
+            <input name="title" required maxlength="140" value="${esc(initial.title)}" placeholder="¿Qué te ha afectado?" autocomplete="off">
+          </label>
+          <label class="md-field">
+            <span>¿Cómo te has sentido?</span>
+            <textarea name="detail" maxlength="4000" rows="4" placeholder="Escribe lo que ha ocurrido y cómo te ha hecho sentir...">${esc(initial.detail)}</textarea>
+          </label>
+          <details class="md-more"${showMore ? ' open' : ''}>
+            <summary>Fecha, hora y estado <span>Opcional</span></summary>
+            <div class="md-more__body">
+              <label class="md-field">
+                <span>Fecha</span>
+                <input name="day" type="date" required max="${today}" value="${esc(initial.day)}">
+              </label>
+              <label class="md-field">
+                <span>Hora</span>
+                <input name="clock" type="time" value="${esc(initial.clock)}">
+              </label>
+              <label class="md-field">
+                <span>Estado</span>
+                <select name="state">${options(FEELING_STATE_OPTIONS, initial.state)}</select>
+              </label>
+            </div>
+          </details>
+          <p class="md-form__privacy">${icon('lock', 14)}<span>Este registro será compartido con tu pareja. Comparte únicamente aquello que quieras contar.</span></p>
+          <p class="md-form__error" role="alert"></p>
+          <div class="md-form__actions">
+            <button class="btn" type="submit">Guardar registro</button>
+            <button class="btn-soft" type="button" data-close>Cancelar</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    const form = overlay.querySelector('form');
+    const error = overlay.querySelector('.md-form__error');
+    const submit = form.querySelector('[type=submit]');
+    const cancel = form.querySelector('[data-close]');
+
+    // El textarea crece con el texto: nada de scroll interno mientras se
+    // escribe, y el formulario entero sigue desplazándose con la página.
+    const detail = form.elements.detail;
+    const growDetail = () => {
+      detail.style.height = 'auto';
+      detail.style.height = `${Math.max(200, detail.scrollHeight)}px`;
+    };
+    detail.addEventListener('input', growDetail);
+
+    overlay.querySelectorAll('[data-close]').forEach(button => {
+      button.onclick = () => closeEditor();
+    });
+
+    const onEdit = () => {
+      editorDirty = valuesChanged();
+    };
+    form.addEventListener('input', onEdit);
+    form.addEventListener('change', onEdit);
+
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (editorSaving) return;
+      const values = formValues(form);
+      const title = values.title.trim();
+      if (!title) {
+        error.textContent = 'Escribe un título para poder guardarlo.';
+        form.elements.title.focus();
+        return;
+      }
+      if (values.day > todayISO()) {
+        error.textContent = 'La fecha no puede ser futura.';
+        form.elements.day.focus();
+        return;
+      }
+      error.textContent = '';
+      editorSaving = true;
+      submit.disabled = true;
+      cancel.disabled = true;
+      submit.textContent = 'Guardando…';
+      void (async () => {
+        try {
+          const saved = await writeEntry(
+            'feeling',
+            {
+              title,
+              detail: values.detail,
+              day: values.day || todayISO(),
+              clock: values.clock || null,
+              state: values.state || 'pendiente',
+            },
+            row
+          );
+          if (saved) upsert(saved);
+          editorDirty = false;
+          closeEditor({ skipConfirm: true });
+          paint();
+          toast(row ? 'Cambios guardados' : 'Registro guardado');
+          void load({ quiet: true });
+        } catch (failure) {
+          error.textContent = failure?.message?.includes('otro dispositivo')
+            ? failure.message
+            : 'No se ha podido guardar. Tu texto sigue aquí; inténtalo de nuevo.';
+          submit.disabled = false;
+          cancel.disabled = false;
+          submit.textContent = 'Guardar registro';
+        } finally {
+          editorSaving = false;
+          if (submit.isConnected) {
+            submit.disabled = false;
+            cancel.disabled = false;
+            submit.textContent = 'Guardar registro';
+          }
+        }
+      })();
+    };
+
+    editorEl = overlay;
+    document.body.append(overlay);
+    document.body.classList.add('md-locked');
+    growDetail();
+    editorUnlock = mdGuardOverlay(overlay, () => closeEditor());
+    editorHistoryClose = () => closeEditor({ fromHistory: true });
+    pushOverlayHistory(editorHistoryClose);
+    const initialFocus = window.matchMedia('(min-width: 768px)').matches
+      ? form.elements.title
+      : overlay.querySelector('[data-close]');
+    initialFocus?.focus({ preventScroll: true });
+  }
+
+  /* ---------- menú contextual ---------- */
+
+  let menuEl = null;
+  let menuAnchor = null;
+  let menuRow = null;
+  let menuCleanup = null;
+
+  function closeMenu(returnFocus = false) {
+    if (!menuEl) return;
+    const anchor = menuAnchor;
+    if (menuCleanup) menuCleanup();
+    menuEl.remove();
+    menuEl = null;
+    menuAnchor = null;
+    menuRow = null;
+    menuCleanup = null;
+    anchor?.setAttribute('aria-expanded', 'false');
+    if (returnFocus && anchor?.isConnected) anchor.focus({ preventScroll: true });
+  }
+
+  function actionsHTML(row, sheet = false) {
+    const cls = sheet ? 'md-sheet-action' : 'md-menu__item';
+    if (trash) {
+      return `<button type="button" class="${cls}" data-act="restore">${icon('refresh', 16)}<span>Recuperar</span></button>`;
+    }
+    const states = Object.entries(MD_STATES)
+      .map(
+        ([value, info]) => `
+      <button type="button" class="${cls} md-act-state${value === row.state ? ' is-current' : ''}" data-state="${value}">
+        <span class="md-act-check">${value === row.state ? icon('check', 15) : ''}</span>
+        <span>${info.label}</span>
+      </button>`
+      )
+      .join('');
+    return `
+      <button type="button" class="${cls}" data-act="edit">${icon('edit', 16)}<span>Editar</span></button>
+      <p class="md-act-label">Estado</p>
+      ${states}
+      <button type="button" class="${cls} is-danger" data-act="archive">${icon('archive', 16)}<span>Archivar</span></button>
+    `;
+  }
+
+  function runAction(row, action) {
+    if (action === 'edit') {
+      closeReader({ silent: true });
+      openEditor(row);
+      return;
+    }
+    if (action === 'archive') {
+      confirmArchive(row);
+      return;
+    }
+    if (action === 'restore') void setRemoved(row, false);
+  }
+
+  function openActions(row, anchor) {
+    if (!canEdit(row)) return;
+    closeMenu();
+    if (!window.matchMedia('(min-width: 768px)').matches) {
+      openActionsSheet(row, anchor);
+      return;
+    }
+    const menu = document.createElement('div');
+    menu.className = 'md-menu';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Opciones del registro');
+    menu.innerHTML = actionsHTML(row);
+    document.body.append(menu);
+    menuEl = menu;
+    menuAnchor = anchor;
+    menuRow = row;
+    anchor.setAttribute('aria-expanded', 'true');
+
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const width = menu.offsetWidth;
+      const height = menu.offsetHeight;
+      const right = Math.max(
+        8,
+        Math.min(window.innerWidth - rect.right, window.innerWidth - width - 8)
+      );
+      let top = rect.bottom + 6;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+      menu.style.top = `${Math.round(top)}px`;
+      menu.style.right = `${Math.round(right)}px`;
+    };
+    menu.style.visibility = 'hidden';
+    place();
+    menu.style.visibility = '';
+
+    menu.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const current = menuRow;
+      closeMenu(true);
+      if (!current) return;
+      if (button.dataset.state) void changeState(current, button.dataset.state);
+      else runAction(current, button.dataset.act);
+    });
+
+    const onPointer = event => {
+      if (menu.contains(event.target) || anchor.contains(event.target)) return;
+      closeMenu();
+    };
+    const onKey = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+    };
+    const onMove = () => closeMenu();
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onMove, true);
+    window.addEventListener('resize', onMove);
+    menuCleanup = () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('resize', onMove);
+    };
+    // El clic del disparador se queda el foco al terminar el evento: el
+    // menú lo recoge en el siguiente tick para que Tab siga dentro.
+    setTimeout(() => {
+      if (menuEl !== menu) return;
+      menu.querySelector('button')?.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  function openActionsSheet(row, anchor) {
+    anchor?.setAttribute('aria-expanded', 'true');
+    openSheet(
+      'Opciones del registro',
+      () => {
+        const wrap = document.createElement('div');
+        wrap.className = 'md-sheet-actions';
+        wrap.innerHTML = actionsHTML(row, true);
+        wrap.addEventListener('click', event => {
+          const button = event.target.closest('button');
+          if (!button) return;
+          closeSheets();
+          if (button.dataset.state) void changeState(row, button.dataset.state);
+          else runAction(row, button.dataset.act);
+        });
+        return wrap;
+      },
+      () => anchor?.setAttribute('aria-expanded', 'false')
+    );
+  }
+
+  function confirmArchive(row) {
+    openSheet('Archivar registro', sheet => {
+      const text = document.createElement('p');
+      text.className = 'md-sheet-text';
+      text.textContent = 'Dejará de aparecer en el diario. Podrás recuperarlo durante 30 días.';
+      const buttons = document.createElement('div');
+      buttons.className = 'md-sheet-actions';
+      buttons.innerHTML = `
+        <button type="button" class="btn" data-ok>Archivar</button>
+        <button type="button" class="btn-soft" data-cancel>Cancelar</button>
+      `;
+      buttons.querySelector('[data-cancel]').onclick = () => closeSheets();
+      buttons.querySelector('[data-ok]').onclick = () => {
+        closeSheets();
+        void setRemoved(row, true);
+      };
+      sheet.append(text, buttons);
+    });
+  }
+
+  /* ---------- datos ---------- */
+
+  function sortRows() {
+    rows.sort(
+      (first, second) =>
+        String(second.day || '').localeCompare(String(first.day || '')) ||
+        String(second.created_at || '').localeCompare(String(first.created_at || ''))
+    );
+  }
+
+  function upsert(saved) {
+    if (!saved?.id) return;
+    const index = rows.findIndex(row => row.id === saved.id);
+    if (index >= 0) rows[index] = { ...rows[index], ...saved };
+    else rows.unshift(saved);
+    sortRows();
+  }
+
+  async function changeState(row, state) {
+    if (!MD_STATES[state]) return;
+    const current = rows.find(item => item.id === row.id) || row;
+    if (current.state === state) return;
+    try {
+      const saved = await writeEntry('feeling', { state }, current);
+      if (saved) upsert(saved);
+      paint();
+      if (readingId === row.id) {
+        const slot = readerEl?.querySelector('[data-reader-state]');
+        if (slot) slot.innerHTML = mdStateHTML(state);
+      }
+      toast(`Estado: ${MD_STATES[state].label.toLowerCase()}`);
+      void load({ quiet: true });
+    } catch (failure) {
+      toast(
+        failure?.message?.includes('otro dispositivo')
+          ? failure.message
+          : 'No se pudo cambiar el estado. Inténtalo de nuevo.'
+      );
+    }
+  }
+
+  async function setRemoved(row, removed) {
+    const current = rows.find(item => item.id === row.id) || row;
+    try {
+      const saved = await writeEntry(
+        'feeling',
+        { removed_at: removed ? new Date().toISOString() : null },
+        current
+      );
+      if (saved) upsert(saved);
+      if (readingId === row.id) closeReader({ silent: true });
+      paint();
+      toast(
+        removed ? 'Registro archivado' : 'Registro recuperado',
+        removed
+          ? {
+              label: 'Deshacer',
+              fn: () => {
+                const fresh = rows.find(item => item.id === row.id);
+                if (fresh) void setRemoved(fresh, false);
+              },
+            }
+          : undefined
+      );
+      void load({ quiet: true });
+    } catch (failure) {
+      toast(
+        failure?.message?.includes('otro dispositivo')
+          ? failure.message
+          : 'No se pudo archivar. Inténtalo de nuevo.'
+      );
+    }
+  }
+
+  /* ---------- pintado ---------- */
+
+  function entryHTML(row) {
+    const date = dayDate(row.day);
+    const number = FORMAT.dayNumber.format(date);
+    const short = FORMAT.shortMonth.format(date).replace('.', '').toUpperCase();
+    const detail = String(row.detail || '');
+    const preview = detail.length > 420 ? `${detail.slice(0, 360).trimEnd()}…` : detail;
+    const time = mdTime(row);
+    const when = [capitalize(FORMAT.weekday.format(date)), time].filter(Boolean).join(' · ');
+    const menu = canEdit(row)
+      ? `<button type="button" class="icon-btn md-entry__more" data-menu="${esc(row.id)}" aria-label="Opciones del registro" aria-haspopup="true" aria-expanded="false">${icon('more', 20)}</button>`
+      : '';
+    return `
+      <article class="md-entry">
+        <header class="md-entry__head">
+          <span class="md-entry__date" aria-label="${esc(displayDay(row.day))}">
+            <b>${esc(number)}</b>
+            <span>${esc(short)}</span>
+          </span>
+          <span class="md-entry__who">
+            <span class="md-entry__author">${esc(authorFor(row))}</span>
+            <span class="md-entry__when">${esc(when)}</span>
+          </span>
+          ${menu}
+        </header>
+        <h3 class="md-entry__title">${esc(row.title)}</h3>
+        ${preview ? `<p class="md-entry__body">${esc(preview)}</p>` : ''}
+        <footer class="md-entry__foot">
+          ${mdStateHTML(row.state)}
+          <button type="button" class="md-entry__read" data-read="${esc(row.id)}">
+            <span>Ver registro</span>${icon('chevron-right', 14)}
+          </button>
+        </footer>
+      </article>
+    `;
+  }
+
+  function groupsHTML(shown) {
+    const groups = new Map();
+    shown.forEach(row => {
+      const key = row.day.slice(0, 7);
+      const group = groups.get(key);
+      if (group) group.push(row);
+      else groups.set(key, [row]);
+    });
+    return [...groups]
+      .map(
+        ([key, items]) => `
+      <section class="md-month" aria-labelledby="md-month-${esc(key)}">
+        <h3 class="md-month__title" id="md-month-${esc(key)}">${esc(mdMonthLabel(key))}</h3>
+        <div class="md-month__list">${items.map(entryHTML).join('')}</div>
+      </section>
+    `
+      )
+      .join('');
+  }
+
+  function filtersHTML(counts) {
+    const items = [
+      { id: 'todos', label: 'Todos' },
+      { id: 'pendiente', label: 'Pendientes' },
+      { id: 'hablado', label: 'Hablados' },
+      { id: 'resuelto', label: 'Resueltos' },
+    ].filter(item => item.id !== 'hablado' || counts.hablado);
+    return items
+      .map(
+        item => `
+      <button type="button" class="md-filter${filter === item.id ? ' is-active' : ''}"
+        data-filter="${item.id}" aria-pressed="${filter === item.id}">
+        <span>${item.label}</span>
+        <span class="md-filter__count">${counts[item.id] ?? 0}</span>
+      </button>
+    `
+      )
+      .join('');
+  }
+
+  function emptyDiaryHTML() {
+    return `
+      <div class="empty md-empty">
+        <div class="e-ic md-empty__icon">${MD_CLOUD}</div>
+        <b>Todavía no hay registros</b>
+        <p>Cuando quieras contar un día difícil, este es el sitio. Sin prisa.</p>
+        <button type="button" class="btn" data-new>Anotar cómo me sentí</button>
+      </div>
+    `;
+  }
+
+  function emptyFilterHTML() {
+    const titles = {
+      pendiente: 'Ningún registro pendiente',
+      hablado: 'Ningún registro hablado',
+      resuelto: 'Ningún registro resuelto',
+    };
+    return emptyStateHTML({
+      icon: 'filter',
+      title: titles[filter] || 'Ningún registro',
+      text: 'Aquí aparecerán los registros que estén en ese estado.',
+    });
+  }
+
+  function paint() {
+    const base = rows.filter(row => Boolean(row.removed_at) === trash);
+    const counts = { todos: base.length, pendiente: 0, hablado: 0, resuelto: 0 };
+    base.forEach(row => {
+      if (counts[row.state] != null) counts[row.state] += 1;
+    });
+    if (filter === 'hablado' && !counts.hablado) filter = 'todos';
+    if (trash) filter = 'todos';
+
+    el('[data-intro]').hidden = trash;
+    const filters = el('[data-filters]');
+    // Un diario vacío se queda tranquilo: no hay nada que filtrar.
+    filters.hidden = trash || !base.length;
+    filters.innerHTML = filtersHTML(counts);
+    el('[data-note]').hidden = !trash;
+    el('[data-heading]').textContent = trash ? 'Archivo' : 'Nuestro diario';
+    el('[data-total]').textContent =
+      `${base.length} ${base.length === 1 ? 'registro' : 'registros'}`;
+
+    const archiveButton = el('[data-archive]');
+    archiveButton.classList.toggle('is-on', trash);
+    archiveButton.setAttribute('aria-pressed', String(trash));
+    archiveButton.setAttribute('aria-label', trash ? 'Volver al diario' : 'Abrir el archivo');
+    archiveButton.title = trash ? 'Volver al diario' : 'Registros archivados';
+
+    const shown = filter === 'todos' ? base : base.filter(row => row.state === filter);
+    if (!base.length) {
+      list.innerHTML = trash
+        ? emptyStateHTML({
+            icon: 'archive',
+            title: 'El archivo está vacío',
+            text: 'Los registros archivados aparecerán aquí durante 30 días.',
+          })
+        : emptyDiaryHTML();
+    } else if (!shown.length) {
+      list.innerHTML = emptyFilterHTML();
+    } else {
+      list.innerHTML = groupsHTML(shown);
+    }
+  }
+
+  function errorHTML() {
+    return `
+      <div class="md-error" role="alert">
+        <span class="md-error__icon">${icon('wifi', 22)}</span>
+        <div>
+          <b>No se pudo cargar el diario</b>
+          <p>Comprueba la conexión y vuelve a intentarlo.</p>
+        </div>
+        <button type="button" class="btn btn--sm" data-retry>Reintentar</button>
+      </div>
+    `;
+  }
+
+  /* ---------- carga ---------- */
+
+  async function load({ quiet = false } = {}) {
+    const request = ++revision;
+    if (!loaded) {
+      list.innerHTML = skeletonHTML({ rows: 3, label: 'Cargando registros' });
+      el('[data-total]').textContent = '';
+    }
+    try {
+      const data = await entries('feeling');
+      if (!active || request !== revision) return;
+      rows = (Array.isArray(data) ? data : []).slice();
+      sortRows();
+      loaded = true;
+      lastLoaded = Date.now();
+      if (readingId && !rows.some(row => row.id === readingId)) closeReader({ silent: true });
+      paint();
+    } catch {
+      if (!active || request !== revision) return;
+      if (!loaded) {
+        list.innerHTML = errorHTML();
+        el('[data-filters]').hidden = true;
+        el('[data-total]').textContent = '';
+      } else if (!quiet) {
+        toast('No se pudo actualizar. Revisa la conexión.');
+      }
+    }
+  }
+
+  /* ---------- eventos ---------- */
+
+  page.addEventListener('click', event => {
+    const filterButton = event.target.closest('[data-filter]');
+    if (filterButton) {
+      filter = filterButton.dataset.filter;
+      paint();
+      return;
+    }
+    if (event.target.closest('[data-new]')) {
+      openEditor();
+      return;
+    }
+    if (event.target.closest('[data-refresh]')) {
+      void load();
+      return;
+    }
+    if (event.target.closest('[data-retry]')) {
+      void load();
+      return;
+    }
+    if (event.target.closest('[data-archive]')) {
+      trash = !trash;
+      filter = 'todos';
+      closeMenu();
+      closeReader({ silent: true });
+      paint();
+      return;
+    }
+    const read = event.target.closest('[data-read]');
+    if (read) {
+      const row = rows.find(item => item.id === read.dataset.read);
+      if (row) openReader(row);
+      return;
+    }
+    const menuButton = event.target.closest('[data-menu]');
+    if (menuButton) {
+      const row = rows.find(item => item.id === menuButton.dataset.menu);
+      if (row) openActions(row, menuButton);
+    }
+  });
+
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    if (document.querySelector('.md-overlay')) return;
+    if (Date.now() - lastLoaded < 20000) return;
+    void load({ quiet: true });
+  };
+  const onOnline = () => void load({ quiet: true });
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', onOnline);
+
+  page.cleanup = () => {
+    active = false;
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', onOnline);
+    closeMenu();
+    closeSheets();
+    closeReader({ silent: true });
+    closeEditor({ skipConfirm: true });
+  };
+
+  void load();
+  return page;
+}
+
 function renderAgenda(kind, router = null) {
+  if (kind === 'feeling') return renderMalDia();
   const meta = KINDS[kind];
   const page = document.createElement('section');
   page.className = 'ag-page';
 
   const isCalendar = kind === 'event';
+  page.classList.toggle('is-calendar', isCalendar);
   // La pantalla siempre se abre en el vistazo de hoy. El botón cambia el
   // contenido de debajo del calendario sin crear otra ruta ni otra pantalla.
   const routeDay = router?.currentRoute?.query?.day;
-  const initialDay = isCalendar && /^\d{4}-\d{2}-\d{2}$/.test(routeDay || '')
-    ? routeDay
-    : todayISO();
+  const initialDay =
+    isCalendar && /^\d{4}-\d{2}-\d{2}$/.test(routeDay || '') ? routeDay : todayISO();
   let monthView = isCalendar && router?.currentRoute?.query?.view === 'month';
   const isFeeling = !isCalendar;
   const own = userStore.getUser()?.id;
@@ -126,26 +1096,35 @@ function renderAgenda(kind, router = null) {
   let rows = [];
   let loaded = false;
   let month = initialDay.slice(0, 7);
+  let lastSelected = initialDay;
   let trash = false;
   let selected = '';
   let active = true;
   let giftsCatalog = null;
   if (isCalendar && !monthView) selected = initialDay;
-  const actions = `${canCreate
-    ? `
+  const actions = `${
+    isCalendar
+      ? `<button type="button" class="icon-btn" data-refresh aria-label="Actualizar calendario" title="Actualizar calendario">${icon('refresh', 16)}</button>`
+      : ''
+  }${
+    canCreate
+      ? `
         <button type="button" class="icon-btn" data-trash aria-pressed="false" aria-label="Papelera" title="Papelera">${icon('archive', 18)}</button>
         <button type="button" class="btn btn--sm" data-new>${icon('plus', 15)} <span>${esc(meta.action)}</span></button>
       `
-      : ''}`;
+      : ''
+  }`;
 
   page.innerHTML = `
     ${renderPageHeader({ title: meta.title, subtitle: meta.subtitle, actions })}
-    ${isCalendar ? `
-      <section class="ag-today-banner" aria-live="polite">
-        <span class="ag-eyebrow" data-banner-kicker>Hoy</span>
-        <h2 data-banner-title>Lo que tenemos para hoy</h2>
-        <p data-today-summary>Cargando regalos y planes.</p>
-      </section>` : ''}
+    ${
+      isCalendar
+        ? `
+      <section class="ag-today-banner is-loading" data-today-banner aria-live="polite" aria-atomic="true">
+        <span class="ag-eyebrow">HOY</span><p data-today-summary>Cargando momentos de hoy…</p>
+      </section>`
+        : ''
+    }
     <section class="ag-hero" aria-live="polite">
       <div class="ag-hero__copy">
         <span class="ag-eyebrow" data-kicker></span>
@@ -154,39 +1133,27 @@ function renderAgenda(kind, router = null) {
       </div>
       <div class="ag-hero__facts" data-facts></div>
     </section>
-    <div class="ag-toolbar">
-      <div class="ag-monthnav" data-nav>
-        <button type="button" class="icon-btn" data-prev aria-label="Mes anterior">${icon('chevron-left', 18)}</button>
-        <label class="ag-monthpick">
-          <span class="sr-only">Elegir mes</span>
-          <input type="month" data-month aria-label="Mes">
-        </label>
-        <button type="button" class="icon-btn" data-next aria-label="Mes siguiente">${icon('chevron-right', 18)}</button>
-      </div>
-      <div class="ag-toolbar__end">
-        <button type="button" class="ag-textbtn" data-today>Hoy</button>
-        <button type="button" class="ag-textbtn" data-refresh>Actualizar</button>
-      </div>
-    </div>
     <section class="ag-cal" data-calendar aria-label="Calendario del mes">
+      <div class="ag-cal__head">
+        <div class="ag-monthnav" data-nav>
+          <button type="button" class="icon-btn" data-prev aria-label="Mes anterior">${icon('chevron-left', 18)}</button>
+          <label class="ag-monthpick"><span class="sr-only">Elegir mes</span><input type="month" data-month aria-label="Elegir mes"></label>
+          <button type="button" class="icon-btn" data-next aria-label="Mes siguiente">${icon('chevron-right', 18)}</button>
+        </div>
+        <button type="button" class="ag-textbtn" data-today>Hoy</button>
+      </div>
       <div class="ag-cal__week" aria-hidden="true">${WEEKDAYS.map(day => `<span>${day}</span>`).join('')}</div>
       <div class="ag-cal__days" data-days role="grid"></div>
-      <div class="ag-cal__foot">
-        <span data-selected-label></span>
-        <button type="button" class="link" data-clear hidden>Ver todo el mes</button>
-      </div>
       <div class="ag-calendar-legend" aria-label="Significado de los puntos del calendario">
-        <span class="ag-calendar-legend__title">Puntos del calendario</span>
         <span class="ag-calendar-legend__item"><i class="ag-day__dot" aria-hidden="true"></i> Plan o evento</span>
         <span class="ag-calendar-legend__item"><i class="ag-day__dot is-special" aria-hidden="true"></i> Fecha especial</span>
         <span class="ag-calendar-legend__item"><i class="ag-day__dot is-gift" aria-hidden="true"></i> Regalo recibido</span>
       </div>
     </section>
-    ${isCalendar ? '<button type="button" class="ag-month-link" data-toggle-view>Ver todo el mes</button>' : ''}
     <p class="ag-status" data-msg role="status"></p>
     <div class="ag-section" data-section hidden>
-      <h2 class="ag-section__title" data-section-title></h2>
-      <span class="ag-section__count" data-count></span>
+      <div class="ag-section__heading"><h2 class="ag-section__title" data-section-title></h2><span class="ag-section__count" data-count></span></div>
+      ${isCalendar ? '<button type="button" class="ag-view-toggle" data-toggle-view>Ver todo el mes</button>' : ''}
     </div>
     <div class="ag-list" data-results></div>
     <dialog class="ag-dialog" aria-label="${esc(meta.action)}"></dialog>
@@ -207,26 +1174,39 @@ function renderAgenda(kind, router = null) {
     for (let number = 1; number <= 31; number++) {
       const day = dateAt(month, number);
       if (!day.startsWith(month)) break;
-      for (const special of specialEventsForDate(day)) {
-        items.push({ day, row: { ...special, detail: special.description }, special: true });
-      }
-      for (const gift of giftsForDay(day)) items.push({ day, row: gift, gift: true });
-      for (const row of list) if (occurs(row, day)) items.push({ day, row });
+      items.push(...itemsForDay(day, list));
     }
+    return items.sort(
+      (a, b) =>
+        a.day.localeCompare(b.day) ||
+        (a.row.clock?.slice(0, 5) || '99:99').localeCompare(b.row.clock?.slice(0, 5) || '99:99')
+    );
+  }
+
+  function itemsForDay(day, list) {
+    const items = [];
+    for (const special of specialEventsForDate(day)) {
+      items.push({ day, row: { ...special, detail: special.description }, special: true });
+    }
+    for (const gift of giftsForDay(day)) items.push({ day, row: gift, gift: true });
+    for (const row of list) if (occurs(row, day)) items.push({ day, row });
     return items;
   }
 
   function giftsForDay(day) {
     if (!isCalendar || !giftsCatalog) return [];
     const [year, month, number] = day.split('-');
-    const value = giftsCatalog.months?.[`${year}-${month}`]?.calendarMapping?.[String(Number(number))];
+    const value =
+      giftsCatalog.months?.[`${year}-${month}`]?.calendarMapping?.[String(Number(number))];
     const ids = Array.isArray(value) ? value : value ? [value] : [];
-    return ids.map(id => giftsCatalog.giftsById?.[id] || giftsCatalog.gifts?.find(gift => gift.id === id))
+    return ids
+      .map(id => giftsCatalog.giftsById?.[id] || giftsCatalog.gifts?.find(gift => gift.id === id))
       .filter(Boolean)
       .map(gift => ({
         ...gift,
         id: gift.id,
         title: gift.title || 'Regalo recibido',
+        summary: gift.summary || '',
         detail: gift.data?.message || gift.data?.content || gift.description || '',
       }));
   }
@@ -254,10 +1234,15 @@ function renderAgenda(kind, router = null) {
     for (let number = 1; number <= daysInMonth; number++) {
       const day = dateAt(month, number);
       const dayItems = grouped.get(day) || [];
-      const special = dayItems.some(item => item.special);
-      const dots = dayItems
-        .slice(0, 3)
-        .map(item => `<i class="ag-day__dot${item.special ? ' is-special' : ''}${item.gift ? ' is-gift' : ''}"></i>`)
+      const types = new Set(
+        dayItems.map(item => (item.gift ? 'gift' : item.special ? 'special' : 'plan'))
+      );
+      const dots = ['plan', 'special', 'gift']
+        .filter(type => types.has(type))
+        .map(
+          type =>
+            `<i class="ag-day__dot${type === 'special' ? ' is-special' : ''}${type === 'gift' ? ' is-gift' : ''}"></i>`
+        )
         .join('');
       // El nombre cuenta lo que hay de verdad: un día con solo un regalo
       // no es «1 plan».
@@ -267,7 +1252,10 @@ function renderAgenda(kind, router = null) {
       const labelParts = [];
       if (planCount) labelParts.push(`${planCount} ${planCount === 1 ? meta.one : meta.plural}`);
       if (giftsCount) labelParts.push(`${giftsCount} ${giftsCount === 1 ? 'regalo' : 'regalos'}`);
-      if (specialCount) labelParts.push(`${specialCount} ${specialCount === 1 ? 'fecha especial' : 'fechas especiales'}`);
+      if (specialCount)
+        labelParts.push(
+          `${specialCount} ${specialCount === 1 ? 'fecha especial' : 'fechas especiales'}`
+        );
       const label = `${displayDay(day)}, ${labelParts.length ? labelParts.join(' y ') : 'sin planes ni regalos'}`;
       cells.push(`
         <button type="button" class="ag-day${day === today ? ' is-today' : ''}${day === selected ? ' is-selected' : ''}${dayItems.length ? ' has-plan' : ''}"
@@ -280,10 +1268,6 @@ function renderAgenda(kind, router = null) {
 
     el('[data-days]').innerHTML = cells.join('');
     el('[data-month]').value = month;
-    el('[data-selected-label]').textContent = selected ? displayDay(selected) : '';
-    // El cambio de contenido se hace con el botón inferior; no duplicamos
-    // otro enlace dentro del calendario.
-    el('[data-clear]').hidden = true;
   }
 
   /* ---------- resumen ---------- */
@@ -333,6 +1317,62 @@ function renderAgenda(kind, router = null) {
     `;
   }
 
+  function paintTodaySummary(items) {
+    const banner = el('[data-today-banner]');
+    if (!banner) return;
+    const day = todayISO();
+    const plans = items.filter(item => !item.gift && !item.special);
+    const gifts = items.filter(item => item.gift);
+    const specials = items.filter(item => item.special);
+    const types = [];
+    if (plans.length) types.push(`${plans.length} ${plans.length === 1 ? 'plan' : 'planes'}`);
+    if (specials.length)
+      types.push(
+        `${specials.length} ${specials.length === 1 ? 'fecha especial' : 'fechas especiales'}`
+      );
+    if (gifts.length) types.push(`${gifts.length} ${gifts.length === 1 ? 'regalo' : 'regalos'}`);
+
+    if (items.length > 1) {
+      banner.className = 'ag-today-banner is-multiple';
+      banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${icon('calendar', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">HOY</span><h2>Varios momentos hoy</h2><p>${esc(types.join(' · '))}</p></div><button type="button" class="ag-today__action" data-today-scroll>Ver el día ${icon('chevron-right', 15)}</button>`;
+      return;
+    }
+
+    if (plans.length === 1) {
+      const { row } = plans[0];
+      const detail = row.detail
+        ? `<p class="ag-today__description">${esc(String(row.detail).slice(0, 180))}</p>`
+        : '';
+      const meta = [row.clock?.slice(0, 5), row.place].filter(Boolean).map(esc).join(' · ');
+      banner.className = 'ag-today-banner is-plan';
+      banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${icon('calendar', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">Hoy tenéis un plan</span><h2>${esc(row.title)}</h2>${meta ? `<p class="ag-today__meta">${meta}</p>` : ''}${detail}</div><button type="button" class="ag-today__action" data-today-scroll aria-label="Ver plan de hoy">${icon('chevron-right', 18)}</button>`;
+      return;
+    }
+
+    if (gifts.length === 1) {
+      const { row } = gifts[0];
+      const description = row.summary
+        ? `<p class="ag-today__description">${esc(String(row.summary).slice(0, 140))}</p>`
+        : '';
+      banner.className = 'ag-today-banner is-gift';
+      banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${icon('gift', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">Un regalo para hoy</span><h2>${esc(row.title)}</h2>${description}</div><button type="button" class="ag-today__action" data-gift="${esc(row.id)}" data-day="${day}">Ver regalo ${icon('chevron-right', 15)}</button>`;
+      return;
+    }
+
+    if (specials.length === 1) {
+      const { row } = specials[0];
+      const description = row.description
+        ? `<p class="ag-today__description">${esc(row.description)}</p>`
+        : '';
+      banner.className = 'ag-today-banner is-special';
+      banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${row.icon ? esc(row.icon) : icon('star', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">Fecha especial</span><h2>${esc(row.title)}</h2><p class="ag-today__meta">${esc(displayDay(day))}</p>${description}</div><button type="button" class="ag-today__action" data-today-scroll aria-label="Ver fecha especial de hoy">${icon('chevron-right', 18)}</button>`;
+      return;
+    }
+
+    banner.className = 'ag-today-banner is-empty';
+    banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${icon('calendar', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">HOY</span><h2>Un día tranquilo</h2><p>No tenéis planes para hoy</p></div>`;
+  }
+
   /* ---------- tarjetas ---------- */
 
   function cardHTML(item) {
@@ -347,7 +1387,7 @@ function renderAgenda(kind, router = null) {
     } else if (special) {
       bits.push('Fecha especial');
     } else {
-      bits.push(weekday(day));
+      bits.push(isCalendar ? 'Plan' : weekday(day));
       if (row.clock) bits.push(row.clock.slice(0, 5));
       if (isCalendar && row.frequency && row.frequency !== 'once') {
         bits.push(REPEATS[row.frequency] || row.frequency);
@@ -362,18 +1402,25 @@ function renderAgenda(kind, router = null) {
     // desde aquí, así que no se ofrece un botón que no hace nada.
     const canTouch = !gift && !special && row.id && canEdit(row);
 
+    if (isCalendar) bits.push(displayDay(day));
+
     return `
       <article class="ag-card${special ? ' is-special' : ''}${gift ? ' is-gift' : ''}">
-        <div class="ag-card__day" aria-hidden="true">
+        ${
+          isCalendar
+            ? `<span class="ag-card__kind${gift ? ' is-gift' : special ? ' is-special' : ''}" aria-hidden="true">${icon(gift ? 'gift' : special ? 'star' : 'calendar', 18)}</span>`
+            : `<div class="ag-card__day" aria-hidden="true">
           <span class="ag-card__d">${special && row.icon ? esc(row.icon) : number}</span>
           <span class="ag-card__m">${special ? 'especial' : esc(short)}</span>
-        </div>
+        </div>`
+        }
         <div class="ag-card__body">
           <p class="ag-card__meta">${esc(bits.join(' · '))}</p>
           <h3 class="ag-card__title">${esc(row.title)}</h3>
-          ${row.detail && !gift
-            ? row.detail.length > 280
-              ? `<details class="ag-card__details">
+          ${
+            row.detail && !gift
+              ? row.detail.length > 280
+                ? `<details class="ag-card__details">
                   <summary>
                     <span class="ag-card__preview">${esc(`${row.detail.slice(0, 180).trimEnd()}…`)}</span>
                     <span class="ag-card__details-action">
@@ -383,8 +1430,10 @@ function renderAgenda(kind, router = null) {
                   </summary>
                   <p class="ag-card__text">${esc(row.detail)}</p>
                 </details>`
-              : `<p class="ag-card__text">${esc(row.detail)}</p>`
-            : ''}
+                : `<p class="ag-card__text">${esc(row.detail)}</p>`
+              : ''
+          }
+          ${isCalendar && gift && row.summary ? `<p class="ag-card__text">${esc(String(row.summary).slice(0, 180))}</p>` : ''}
           ${row.place ? `<p class="ag-card__where">${icon('map', 14)}<span>${esc(row.place)}</span></p>` : ''}
           <div class="ag-card__foot">
             ${gift ? `<button type="button" class="ag-card__action" data-gift="${esc(row.id)}" data-day="${esc(day)}">${icon('gift', 14)}<span>Ver regalo</span></button>` : ''}
@@ -408,11 +1457,14 @@ function renderAgenda(kind, router = null) {
         text: 'Los registros borrados se guardan aquí 30 días.',
       });
     }
-    if (isCalendar && !hasSelection && !monthView) {
+    if (isCalendar) {
       return emptyStateHTML({
         icon: meta.icon,
-        title: 'Elige un día',
-        text: 'Selecciona una fecha del calendario para ver los planes y regalos de ese día.',
+        title: monthView ? 'Mes tranquilo' : 'Nada este día',
+        text: monthView
+          ? 'Todavía no hay momentos programados para este mes.'
+          : 'No hay planes ni regalos para este día.',
+        action: canCreate ? { label: meta.action, id: 'agNewEmpty' } : null,
       });
     }
     const createAction = canCreate ? { label: meta.action, id: 'agNewEmpty' } : null;
@@ -447,11 +1499,7 @@ function renderAgenda(kind, router = null) {
     let list;
     if (isCalendar && !trash) {
       items = monthItems(relevant);
-      list = monthView
-        ? items
-        : selected
-          ? items.filter(item => item.day === selected)
-          : [];
+      list = monthView ? items : selected ? items.filter(item => item.day === selected) : [];
     } else {
       list = relevant
         .map(row => ({ row, day: row.day }))
@@ -463,65 +1511,25 @@ function renderAgenda(kind, router = null) {
     }
 
     paintHero(items, relevant);
-    const summaryItems = monthView
-      ? items
-      : selected
-        ? items.filter(item => item.day === selected)
-        : [];
-    const todaySummary = el('[data-today-summary]');
-    if (todaySummary && trash) {
-      todaySummary.textContent = 'Aquí están los planes borrados de los últimos 30 días.';
-    } else if (todaySummary) {
-      const gifts = summaryItems.filter(item => item.gift).length;
-      const plans = summaryItems.filter(item => !item.gift && !item.special).length;
-      const specials = summaryItems.filter(item => item.special).length;
-      const parts = [];
-      if (gifts) parts.push(`${gifts} ${gifts === 1 ? 'regalo' : 'regalos'}`);
-      if (plans) parts.push(`${plans} ${plans === 1 ? 'plan' : 'planes'}`);
-      if (specials) parts.push(`${specials} ${specials === 1 ? 'fecha especial' : 'fechas especiales'}`);
-      todaySummary.textContent = parts.length
-        ? parts.join(' y ')
-        : selected || monthView
-          ? 'No hay regalos ni planes programados.'
-          : 'Selecciona una fecha del calendario.';
-    }
-    const bannerKicker = el('[data-banner-kicker]');
-    const bannerTitle = el('[data-banner-title]');
-    if (bannerKicker && bannerTitle) {
-      if (trash) {
-        bannerKicker.textContent = 'Papelera';
-        bannerTitle.textContent = 'Planes borrados';
-      } else {
-        bannerKicker.textContent = monthView
-          ? monthLabel(month)
-          : selected
-            ? selected === todayISO() ? 'Hoy' : displayDay(selected)
-            : monthLabel(month);
-        bannerTitle.textContent = monthView
-          ? 'Todo lo que tenemos este mes'
-          : selected
-            ? selected === todayISO() ? 'Lo que tenemos para hoy' : `Planes para el ${displayDay(selected)}`
-            : 'Elige un día del calendario';
-      }
-    }
+    if (isCalendar) paintTodaySummary(trash ? [] : itemsForDay(todayISO(), relevant));
+    const todayBanner = el('[data-today-banner]');
+    if (todayBanner) todayBanner.hidden = trash;
     const hero = el('.ag-hero');
     if (hero) hero.hidden = isCalendar;
     el('[data-calendar]').hidden = !showCalendar;
     if (showCalendar) paintCalendar(items);
 
-    const toolbar = el('.ag-toolbar');
-    // La navegación del mes siempre debe estar disponible en el calendario.
-    if (toolbar) toolbar.hidden = false;
-    // En la papelera no hay mes que recorrer ni vista que alternar: se dejan
-    // «Hoy» y «Actualizar», que sí sirven.
+    // En papelera se conserva Actualizar en la cabecera y se ocultan los
+    // controles de mes junto con el calendario.
     const monthNav = el('[data-nav]');
     if (monthNav) monthNav.hidden = trash || !isCalendar;
     const todayBtn = el('[data-today]');
     if (todayBtn) todayBtn.hidden = trash || !isCalendar;
-    const monthLink = el('[data-toggle-view]');
-    if (monthLink) {
-      monthLink.textContent = monthView ? 'Ver solo hoy' : 'Ver todo el mes';
-      monthLink.hidden = trash;
+    const viewToggle = el('[data-toggle-view]');
+    if (viewToggle) {
+      viewToggle.textContent = monthView ? 'Ver día' : 'Ver todo el mes';
+      viewToggle.hidden = trash;
+      viewToggle.setAttribute('aria-pressed', String(monthView));
     }
 
     const trashBtn = el('[data-trash]');
@@ -533,17 +1541,36 @@ function renderAgenda(kind, router = null) {
     }
 
     el('[data-results]').innerHTML = list.length
-      ? list.map(cardHTML).join('')
+      ? isCalendar && monthView
+        ? [...new Set(list.map(item => item.day))]
+            .map(
+              day =>
+                `<section class="ag-day-group"><h3 class="ag-day-group__title">${esc(displayDay(day))}</h3><div class="ag-day-group__items">${list
+                  .filter(item => item.day === day)
+                  .map(cardHTML)
+                  .join('')}</div></section>`
+            )
+            .join('')
+        : list.map(cardHTML).join('')
       : emptyHTML(Boolean(selected));
 
     const section = el('[data-section]');
-    section.hidden = !list.length;
-    if (list.length) {
+    section.hidden = isCalendar ? trash : !list.length;
+    if (isCalendar && !trash) {
+      el('[data-section-title]').textContent = monthView
+        ? monthLabel(month)
+        : selected
+          ? displayDay(selected)
+          : 'Elige un día';
+      const amount = list.length;
+      el('[data-count]').textContent = `${amount} ${amount === 1 ? 'momento' : 'momentos'}`;
+    } else if (list.length) {
       let sectionTitle = meta.section;
       if (trash) sectionTitle = 'En la papelera';
       else if (selected) sectionTitle = selected === todayISO() ? 'Hoy' : displayDay(selected);
       el('[data-section-title]').textContent = sectionTitle;
-      el('[data-count]').textContent = `${list.length}`;
+      el('[data-count]').textContent =
+        `${list.length} ${list.length === 1 ? 'registro' : 'registros'}`;
     }
   }
 
@@ -739,9 +1766,22 @@ function renderAgenda(kind, router = null) {
   /* ---------- eventos ---------- */
 
   page.addEventListener('click', async event => {
+    const todayLink = event.target.closest('[data-today-scroll]');
+    if (todayLink) {
+      month = todayISO().slice(0, 7);
+      selected = todayISO();
+      lastSelected = selected;
+      monthView = false;
+      paint();
+      el('[data-section]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
     const dayButton = event.target.closest('[data-day]');
     if (dayButton?.matches('.ag-day')) {
-      selected = selected === dayButton.dataset.day ? '' : dayButton.dataset.day;
+      selected = dayButton.dataset.day;
+      lastSelected = selected;
+      monthView = false;
       paint();
       return;
     }
@@ -750,42 +1790,40 @@ function renderAgenda(kind, router = null) {
     if (!button) return;
 
     if (button.dataset.gift) {
-      router?.navigate(`/calendario?view=recibidos&gift=${encodeURIComponent(button.dataset.gift)}&day=${encodeURIComponent(button.dataset.day || selected || todayISO())}`);
+      router?.navigate(
+        `/calendario?view=recibidos&gift=${encodeURIComponent(button.dataset.gift)}&day=${encodeURIComponent(button.dataset.day || selected || todayISO())}`
+      );
       return;
     }
 
     if (button.hasAttribute('data-toggle-view')) {
+      if (!monthView && selected) lastSelected = selected;
       monthView = !monthView;
-      // Se conserva el mes que se está mirando: al volver al día, hoy si
-      // pertenece a ese mes y si no el día 1.
-      selected = monthView
-        ? ''
-        : month === todayISO().slice(0, 7)
-          ? todayISO()
-          : `${month}-01`;
+      selected = monthView ? '' : lastSelected;
+      if (!monthView && selected.slice(0, 7) !== month) month = selected.slice(0, 7);
       paint();
       return;
     }
 
     if (button.hasAttribute('data-new') || button.id === 'agNewEmpty') editor();
     if (button.hasAttribute('data-refresh') || button.hasAttribute('data-retry')) void load();
-    if (button.hasAttribute('data-clear')) {
-      selected = '';
-      paint();
-    }
     if (button.hasAttribute('data-today')) {
       month = todayISO().slice(0, 7);
       selected = todayISO();
+      lastSelected = selected;
+      monthView = false;
       paint();
     }
     if (button.hasAttribute('data-prev')) {
       month = shiftMonth(month, -1);
       selected = '';
+      monthView = true;
       paint();
     }
     if (button.hasAttribute('data-next')) {
       month = shiftMonth(month, 1);
       selected = '';
+      monthView = true;
       paint();
     }
     if (button.hasAttribute('data-trash')) {
@@ -816,6 +1854,7 @@ function renderAgenda(kind, router = null) {
     if (event.target.matches('[data-month]') && event.target.value) {
       month = event.target.value;
       selected = '';
+      monthView = true;
       paint();
     }
   });
@@ -824,8 +1863,20 @@ function renderAgenda(kind, router = null) {
     if (event.target === dialog) dialog.close();
   });
 
+  let resumeReloadAt = 0;
+  const refreshOnResume = () => {
+    if (!active || document.visibilityState === 'hidden' || Date.now() - resumeReloadAt < 1500)
+      return;
+    resumeReloadAt = Date.now();
+    void load();
+  };
+  window.addEventListener('focus', refreshOnResume);
+  window.addEventListener('online', refreshOnResume);
+
   page.cleanup = () => {
     active = false;
+    window.removeEventListener('focus', refreshOnResume);
+    window.removeEventListener('online', refreshOnResume);
     dialog.close();
   };
 

@@ -373,10 +373,14 @@ public class DeviceStatusService extends Service {
                 : hasPreciseLocationPermission(this) && providers.contains(LocationManager.GPS_PROVIDER)
                     ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
         if (!providers.contains(provider)) { schedulePublish(0L); return; }
+        long requestedAt = SystemClock.elapsedRealtimeNanos();
         singleLocationListener = new LocationListener() {
             @Override public void onLocationChanged(Location location) {
+                // A delayed/cached callback does not satisfy an explicit refresh.
+                // Keep the existing bounded request until a new fix is accepted.
+                if (location == null || location.getElapsedRealtimeNanos() < requestedAt) return;
+                if (!acceptLocation(location)) return;
                 clearSingleLocationRequest();
-                acceptLocation(location);
                 schedulePublish(0L);
             }
             @Override public void onStatusChanged(String providerName, int status, Bundle extras) {}
@@ -506,22 +510,23 @@ public class DeviceStatusService extends Service {
         }
     }
 
-    private void acceptLocation(Location candidate) {
+    private boolean acceptLocation(Location candidate) {
         // LocationManager can deliver a callback that was already queued when
         // the battery threshold was crossed. Do not retain or publish it.
-        if (prefs(this).getBoolean("battery_paused", false)) return;
-        if (candidate == null || candidate.getTime() <= 0) return;
+        if (prefs(this).getBoolean("battery_paused", false)) return false;
+        if (candidate == null || candidate.getTime() <= 0) return false;
         boolean precise = hasPreciseLocationPermission(this);
         Fix previousFix = lastFix;
         Location previous = previousFix == null || previousFix.precise() != precise ? null : previousFix.location();
         if (previous != null) {
             long deltaNanos = candidate.getElapsedRealtimeNanos() - previous.getElapsedRealtimeNanos();
-            if (deltaNanos <= 0) return;
+            if (deltaNanos <= 0) return false;
             if (deltaNanos < 30_000_000_000L && previous.hasAccuracy()
-                    && (!candidate.hasAccuracy() || candidate.getAccuracy() > previous.getAccuracy() * 2)) return;
+                    && (!candidate.hasAccuracy() || candidate.getAccuracy() > previous.getAccuracy() * 2)) return false;
         }
         lastFix = new Fix(candidate, precise);
         schedulePublish(previous == null ? 0L : CHANGE_DELAY_MS);
+        return true;
     }
 
     private void registerDeviceObservers() {

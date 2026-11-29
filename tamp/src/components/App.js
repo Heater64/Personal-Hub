@@ -6,7 +6,6 @@
 
 import { userStore } from '../stores/user.store.js';
 import { auth } from '../services/auth.service.js';
-import { db } from '../services/db.service.js';
 import { BottomNav } from './BottomNav.js';
 import { Sidebar } from './Sidebar.js';
 import { renderPageIcon } from './PageHeader.js';
@@ -19,13 +18,7 @@ import {
   isVisibleTo,
   roleFor,
 } from '../routes.js';
-import { NowPlayingBar } from './NowPlayingBar.js';
-import { WelcomeScreen } from './WelcomeScreen.js';
-import { SleepCheckinScreen } from './SleepCheckinScreen.js';
-import { setMoodWelcomeState } from './SpecialEventSheet.js';
-import { moodStore } from '../stores/mood.store.js';
-import * as cycleService from '../services/cycle.service.js';
-import { initMoodWidgetSync, initWidgetSync } from '../services/widgets.service.js';
+import { setMoodWelcomeState } from './moodWelcomeState.js';
 import { initPWA, isStandalone } from '../services/pwa.service.js';
 import {
   initNativeApp,
@@ -33,40 +26,9 @@ import {
   initDeepLinks,
   registerNativePush,
 } from '../services/native.service.js';
-import {
-  syncReminderState,
-  showDailyNotification,
-  markWelcomeShownToday,
-  resyncPushSubscription,
-  notifyTodayNovelties,
-  notifyNewOpenWhenLetters,
-  syncNotifPrefs,
-  getNotifSettings,
-} from '../services/notifications.service.js';
 import { closeLightbox } from './MediaLightbox.js';
-import { GameInviteCenter } from './GameInviteCenter.js';
 import { installGlobalSearch } from './GlobalSearch.js';
-import {
-  initListenTogether,
-  onListenTogether,
-  getListenTogetherState,
-  initListenStateRealtime,
-  stopListenStateRealtime,
-} from '../services/listenTogether.service.js';
-import { player } from '../services/player.service.js';
 import { showToast } from './Toast.js';
-import { initRealtime, stopRealtime } from '../services/realtime.service.js';
-import {
-  startPresence,
-  stopPresence,
-  updatePresenceIdentity,
-} from '../services/presence.service.js';
-import { updateSharedIdentity } from '../services/location.service.js';
-import {
-  startDeviceMonitor,
-  syncBackgroundTracking,
-  disableBackgroundTracking,
-} from '../services/device.service.js';
 import {
   getUserPref,
   setUserPref,
@@ -76,6 +38,54 @@ import {
   getUserId,
 } from '../utils/userStorage.js';
 import { todayISO, hourInSpain, spainMsOnDate, nextDayISO } from '../utils/format.js';
+
+let authenticatedRuntimePromise = null;
+let authenticatedRuntime = null;
+
+function loadAuthenticatedRuntime() {
+  if (!authenticatedRuntimePromise) {
+    authenticatedRuntimePromise = Promise.all([
+      import('../services/db.service.js'),
+      import('../services/cycle.service.js'),
+      import('../services/widgets.service.js'),
+      import('../services/notifications.service.js'),
+      import('../services/listenTogether.service.js'),
+      import('../services/player.service.js'),
+      import('../services/realtime.service.js'),
+      import('../services/presence.service.js'),
+      import('../services/location.service.js'),
+      import('../services/device.service.js'),
+      import('../stores/mood.store.js'),
+      import('./GameInviteCenter.js'),
+      import('./NowPlayingBar.js'),
+      import('./WelcomeScreen.js'),
+      import('./SleepCheckinScreen.js'),
+    ]).then(([dbModule, cycle, widgets, notifications, listenTogether, player, realtime, presence, location, device, mood, inviteCenter, nowPlaying, welcome, sleep]) => {
+      authenticatedRuntime = {
+        db: dbModule.db,
+        cycle,
+        widgets,
+        notifications,
+        listenTogether,
+        player: player.player,
+        realtime,
+        presence,
+        location,
+        device,
+        moodStore: mood.moodStore,
+        GameInviteCenter: inviteCenter.GameInviteCenter,
+        NowPlayingBar: nowPlaying.NowPlayingBar,
+        WelcomeScreen: welcome.WelcomeScreen,
+        SleepCheckinScreen: sleep.SleepCheckinScreen,
+      };
+      return authenticatedRuntime;
+    }).catch(error => {
+      authenticatedRuntimePromise = null;
+      throw error;
+    });
+  }
+  return authenticatedRuntimePromise;
+}
 
 export function AppShell(router) {
   const app = document.getElementById('app');
@@ -159,70 +169,59 @@ export function AppShell(router) {
   const bottomNav = BottomNav(router);
   app.appendChild(bottomNav);
 
-  // Reproductor global (tipo Spotify): barra persistente que sigue
-  // sonando al navegar. Vive fuera de las páginas.
-  const nowPlayingBar = NowPlayingBar(router);
-  app.appendChild(nowPlayingBar);
-
   // Búsqueda global: Ctrl/⌘ + K en cualquier sitio y el botón «Buscar» del
   // menú lateral en escritorio (ya no hay botón flotante). No se añade
   // ninguna ruta: busca entre los módulos que ya existen.
   installGlobalSearch({ router, isAdmin: () => userStore.isAdmin });
 
-  // Centro persistente: no se desmonta al cambiar de sección y permite
-  // responder invitaciones desde cualquier pantalla de la aplicación.
-  const gameInviteCenter = GameInviteCenter(router);
-  app.appendChild(gameInviteCenter);
-
-  // Escucha global de 'escuchar juntos': permite recibir solicitudes y
-  // respuestas estando en cualquier página de la web.
-  initListenTogether();
-
-  // Handler global de sincronización: cuando el otro dispositivo cambia de
-  // canción (evento 'listen' via postgres_changes), busca la canción en el
-  // catálogo y la carga en el player global para que NowPlayingBar aparezca
-  // desde cualquier página (incluido OsitosWorld).
-  let _findSongByKey = null;
-  onListenTogether(({ type, payload }) => {
-    // 'state' = la sesión cambió: arranca/detiene la suscripción Realtime
-    if (type === 'state') {
-      const st = getListenTogetherState();
-      if (st.active) {
-        initListenStateRealtime();
-      } else {
-        stopListenStateRealtime();
-      }
-      return;
+  let nowPlayingBar = null;
+  let gameInviteCenter = null;
+  let listenTogetherReady = false;
+  function startAuthenticatedShellFeatures(runtime) {
+    if (!nowPlayingBar) {
+      nowPlayingBar = runtime.NowPlayingBar(router);
+      app.appendChild(nowPlayingBar);
     }
-    // 'listen' = cambio de estado vía postgres_changes (push instantáneo).
-    if (type === 'listen') {
-      if (!payload?.song_key) return;
-      // Lazy-import del catálogo: solo se carga la primera vez que llega un
-      // evento 'listen' (evita arrastrar el módulo de Canciones al arranque).
+    if (!gameInviteCenter) {
+      gameInviteCenter = runtime.GameInviteCenter(router);
+      app.appendChild(gameInviteCenter);
+    }
+    if (listenTogetherReady) return;
+    listenTogetherReady = true;
+    runtime.listenTogether.initListenTogether();
+
+    // El estado de reproducción compartido solo se suscribe durante una
+    // sesión iniciada; en Login no necesita abrir canales ni cargar servicios.
+    runtime.listenTogether.onListenTogether(({ type, payload }) => {
+      if (type === 'state') {
+        const state = runtime.listenTogether.getListenTogetherState();
+        if (state.active) runtime.listenTogether.initListenStateRealtime();
+        else runtime.listenTogether.stopListenStateRealtime();
+        return;
+      }
+      if (type !== 'listen' || !payload?.song_key) return;
       import('../pages/Canciones.js')
         .then(mod => {
-          _findSongByKey = mod.findSongByKey;
-          const song = _findSongByKey(payload.song_key);
+          const song = mod.findSongByKey(payload.song_key);
           if (!song) return;
-          player.setInfo({ title: song.title, artist: song.artist || '', cover: song.cover || '' });
-          if (player.audio.src !== song.audio) {
-            player.audio.src = song.audio;
-            player.audio.currentTime = 0;
+          runtime.player.setInfo({ title: song.title, artist: song.artist || '', cover: song.cover || '' });
+          if (runtime.player.audio.src !== song.audio) {
+            runtime.player.audio.src = song.audio;
+            runtime.player.audio.currentTime = 0;
           }
-          if (Number.isFinite(payload.position) && payload.position > 0) {
-            if (Math.abs(player.audio.currentTime - payload.position) > 2) {
-              player.audio.currentTime = payload.position;
-            }
+          if (Number.isFinite(payload.position) && payload.position > 0
+            && Math.abs(runtime.player.audio.currentTime - payload.position) > 2) {
+            runtime.player.audio.currentTime = payload.position;
           }
-          if (payload.playing === true && player.audio.paused) {
-            player.audio.play().catch(() => {});
-          } else if (payload.playing === false && !player.audio.paused) {
-            player.audio.pause();
+          if (payload.playing === true && runtime.player.audio.paused) {
+            runtime.player.audio.play().catch(() => {});
+          } else if (payload.playing === false && !runtime.player.audio.paused) {
+            runtime.player.audio.pause();
           }
         })
         .catch(() => {});
-    }
-  });
+    });
+  }
 
   // Qué rutas llevan barra de vuelta, cómo se llama cada una, sin navegación
   // y hacia dónde vuelve el botón Atrás: todo sale del registro de rutas
@@ -274,7 +273,7 @@ export function AppShell(router) {
       if (mood.user_id === getUserId()) return; // no avisar por el propio admin
       // La fila puede traer varias emociones codificadas: el aviso habla en
       // lenguaje normal, no en el formato de almacenamiento.
-      const parsed = moodStore.resolveMood({
+      const parsed = authenticatedRuntime?.moodStore.resolveMood({
         mood: mood.mood,
         label: mood.label,
         emoji: mood.emoji,
@@ -401,8 +400,12 @@ export function AppShell(router) {
     // Registro de actividad (analítica): con qué secciones pasa más tiempo
     // cada usuario y su última conexión. Fire-and-forget: nunca bloquea la
     // navegación. Se omite la pantalla de login (no aporta señal útil).
-    if (path && path !== '/login') {
-      db.trackVisit(path).catch(() => {});
+    const visitUser = userStore.getUser();
+    if (path && path !== '/login' && visitUser) {
+      void loadAuthenticatedRuntime().then(runtime => {
+        if (userStore.getUser()?.id !== visitUser.id) return;
+        return runtime.db.trackVisit(path);
+      }).catch(() => {});
     }
   });
 
@@ -438,14 +441,14 @@ export function AppShell(router) {
   function shouldShowWelcome() {
     const user = userStore.getUser();
 
-    if (!user) return false;
+    if (!user || !authenticatedRuntime?.moodStore) return false;
     if (userStore.isAdmin) return false;
     // Already showing?
     if (currentWelcomeOverlay || currentSleepOverlay || document.querySelector('.welcome-overlay, .sleep-checkin-overlay')) return false;
     // Don't show on login page
     if (window.location.hash === '#/login') return false;
     // Already answered/skipped today?
-    if (moodStore.hasSeenToday()) return false;
+    if (authenticatedRuntime.moodStore.hasSeenToday()) return false;
     return true;
   }
 
@@ -465,20 +468,20 @@ export function AppShell(router) {
       // Respeta el interruptor «Recordatorio diario»: es su texto («Bienvenida
       // y novedades»), así que apagarlo tiene que apagar también este aviso, no
       // solo las novedades y el push del servidor.
-      if (getNotifSettings().daily) {
+      if (authenticatedRuntime.notifications.getNotifSettings().daily) {
         const hour = hourInSpain();
         const greeting =
           hour < 12 ? '¡Buenos días! ☀️' : hour < 19 ? '¡Buenas tardes! 🌤️' : '¡Buenas noches! 🌙';
-        showDailyNotification(
+        authenticatedRuntime.notifications.showDailyNotification(
           greeting,
           '¿Cómo te sientes hoy? Abre Tamp para registrarlo.'
         );
         // Marca el día para que el SW (app cerrada) no la duplique: 1 vez/día
-        markWelcomeShownToday();
+        authenticatedRuntime.notifications.markWelcomeShownToday();
       }
     }
 
-    const ws = WelcomeScreen({
+    const ws = authenticatedRuntime.WelcomeScreen({
       onDone: ({ deferred = false } = {}) => {
         currentWelcomeOverlay = null;
         if (deferred) moodDeferredDate = todayISO();
@@ -499,7 +502,8 @@ export function AppShell(router) {
 
   function showSleepCheckin() {
     if (currentWelcomeOverlay || currentSleepOverlay || document.querySelector('.welcome-overlay, .sleep-checkin-overlay')) return false;
-    currentSleepOverlay = SleepCheckinScreen({
+    if (!authenticatedRuntime) return false;
+    currentSleepOverlay = authenticatedRuntime.SleepCheckinScreen({
       onDone: () => {
         currentSleepOverlay = null;
         setMoodWelcomeState('pending');
@@ -522,10 +526,22 @@ export function AppShell(router) {
     await awaitMoodSync();
     if (generation !== moodCheckGeneration) return;
 
+    if (!user) {
+      setMoodWelcomeState('clear');
+      return;
+    }
+    const currentUser = userStore.getUser();
+    if (!currentUser) {
+      setMoodWelcomeState('clear');
+      return;
+    }
+    const runtime = await loadAuthenticatedRuntime();
+    if (generation !== moodCheckGeneration || userStore.getUser()?.id !== currentUser.id) return;
+
     // Novedades diarias (la dedupe interna evita repetir; es barato si ya se notificó)
-    notifyTodayNovelties();
+    runtime.notifications.notifyTodayNovelties();
     // Cartas nuevas de Open When sin abrir (dedupe: 1 aviso por carta)
-    notifyNewOpenWhenLetters();
+    runtime.notifications.notifyNewOpenWhenLetters();
 
     const now = new Date();
     if (!userStore.getUser() || userStore.isAdmin) {
@@ -542,7 +558,7 @@ export function AppShell(router) {
 
     const today = todayISO();
     if (moodDeferredDate !== today) moodDeferredDate = null;
-    if (!moodStore.hasSeenToday() && moodDeferredDate !== today) {
+    if (!runtime.moodStore.hasSeenToday() && moodDeferredDate !== today) {
       if (!showWelcome()) {
         setMoodWelcomeState(document.querySelector('.welcome-overlay, .sleep-checkin-overlay') ? 'showing' : 'clear');
       }
@@ -551,7 +567,7 @@ export function AppShell(router) {
       if (!deferredOnThisDevice) {
         let checkin;
         try {
-          checkin = await cycleService.getSleepCheckinStatus(today);
+          checkin = await runtime.cycle.getSleepCheckinStatus(today);
         } catch (error) {
           console.warn('[sueño] No se pudo comprobar el registro diario:', error?.message || error);
           showToast(error?.message || 'No se pudo revisar el registro diario de sueño', 'error');
@@ -616,13 +632,14 @@ export function AppShell(router) {
       return;
     }
     sharedIdentity = next;
-    updateSharedIdentity(next);
-    updatePresenceIdentity(next);
+    authenticatedRuntime?.location.updateSharedIdentity(next);
+    authenticatedRuntime?.presence.updatePresenceIdentity(next);
   }
 
   // Re-evaluate schedule whenever the user state changes
   let legacyKeysCleaned = false;
   let schedulePending = false;
+  let authenticatedExtensionsStarted = false;
   // onChange se invoca una vez al suscribirse, antes de que auth termine de
   // restaurar la sesión. Ese null inicial no es un logout y no debe borrar
   // la configuración persistente del servicio nativo.
@@ -648,12 +665,27 @@ export function AppShell(router) {
     // again if it was already answered on another device.
     if (userStore.getUser()) {
       hadAuthenticatedUser = true;
+      const sessionUserId = userStore.getUser().id;
+      const runtimePromise = loadAuthenticatedRuntime();
+      moodSyncPromise = runtimePromise.then(runtime => {
+        if (userStore.getUser()?.id !== sessionUserId) return;
+        return runtime.moodStore.fetchTodayMood();
+      }).catch(() => {});
+      const runtime = await runtimePromise;
+      if (userStore.getUser()?.id !== sessionUserId) return;
+      startAuthenticatedShellFeatures(runtime);
+      if (!authenticatedExtensionsStarted) {
+        runtime.widgets.initMoodWidgetSync();
+        runtime.widgets.initWidgetSync();
+        runtime.device.startDeviceMonitor();
+        authenticatedExtensionsStarted = true;
+      }
       // Tiempo real: los cambios del Admin se propagan a todos los usuarios
       // (Realtime + polling). Se inicia al loguearse y se detiene al salir.
-      initRealtime();
+      runtime.realtime.initRealtime();
       // Presencia real (quién está conectado): la usa el chat de Mal Día.
       const profileUser = userStore.getUser();
-      startPresence({
+      runtime.presence.startPresence({
         userId: profileUser.id,
         isAdmin: userStore.isAdmin,
         name: profileUser.name || '',
@@ -664,41 +696,40 @@ export function AppShell(router) {
       syncSharedIdentity(profileUser);
       // Seguimiento del móvil: si ya estaba activo, se refrescan las
       // credenciales para que el servicio nativo pueda seguir enviando.
-      void syncBackgroundTracking();
+      void runtime.device.syncBackgroundTracking();
       // Aviso al Admin cuando la usuaria registra su estado de ánimo.
       // Sólo el admin escucha: el usuario ya se avisa a sí mismo en el store.
       if (userStore.isAdmin && !moodNotifCleanup) {
         moodNotifCleanup = attachAdminMoodListener();
       }
-      moodSyncPromise = moodStore.fetchTodayMood().catch(() => {});
       // Preferencias de avisos (023): se adoptan las del servidor si allí son
       // más recientes y DESPUÉS se pasan al service worker, que lee el
       // silencio de IndexedDB — al revés se quedaría con el horario viejo.
-      syncNotifPrefs().finally(() => syncReminderState());
-      resyncPushSubscription();
+      runtime.notifications.syncNotifPrefs().finally(() => runtime.notifications.syncReminderState());
+      runtime.notifications.resyncPushSubscription();
       // En la app Android el canal es FCM: el alta se reintenta con cada inicio de sesión.
       const pushUserId = userStore.getUser()?.id || null;
       const newPushSession = !!pushUserId && pushUserId !== nativePushSessionId;
       nativePushSessionId = pushUserId;
       registerNativePush({ activateSession: newPushSession });
       // Notificación diaria de novedades (dedupe 1/día + puerta 8 AM)
-      notifyTodayNovelties();
+      runtime.notifications.notifyTodayNovelties();
       // Cartas nuevas de Open When sin abrir (dedupe: 1 aviso por carta)
-      notifyNewOpenWhenLetters();
+      runtime.notifications.notifyNewOpenWhenLetters();
     } else {
       nativePushSessionId = null;
       moodSyncPromise = null;
       syncSharedIdentity(null);
       // Logout: desactiva todo (incluida la sincronización en tiempo real)
-      stopRealtime();
-      stopPresence();
+      authenticatedRuntime?.realtime.stopRealtime();
+      authenticatedRuntime?.presence.stopPresence();
       // Solo parar al pasar de una sesión real a logout. El null inicial
       // mientras se restaura Auth no debe desactivar el seguimiento guardado.
       if (hadAuthenticatedUser) {
         hadAuthenticatedUser = false;
-        void disableBackgroundTracking();
+        void authenticatedRuntime?.device.disableBackgroundTracking();
       }
-      syncReminderState();
+      authenticatedRuntime?.notifications.syncReminderState();
       if (moodNotifCleanup) {
         moodNotifCleanup();
         moodNotifCleanup = null;
@@ -750,12 +781,6 @@ export function AppShell(router) {
   // ── Inicializar capa nativa (Capacitor) ──
   // No-op en el navegador: allí no se descarga ningún paquete @capacitor/*.
   initNativeApp();
-  // El widget de ánimo cambia en cuanto se registra, se haga desde la pantalla
-  // que se haga: antes solo se refrescaba al volver a Inicio.
-  initMoodWidgetSync();
-  initWidgetSync();
-  // Batería, conexión, ubicación y permisos: una sola fuente para toda la app.
-  startDeviceMonitor();
   // Tocar un widget abre su pantalla (personalhub://juntos).
   initDeepLinks(router);
   // Notificaciones de la app Android: tocar un aviso abre su sección.

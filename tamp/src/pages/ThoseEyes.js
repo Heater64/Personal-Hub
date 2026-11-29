@@ -10,7 +10,7 @@ import '../styles/thoseeyes.css';
 // usaba una URL de Cloudinary que dejó de existir (404).
 const AUDIO_SRC = '/assets/those-eyes.mp3';
 
-export function ThoseEyesPage(router) {
+export function ThoseEyesPage(_router) {
   const page = document.createElement('div');
   page.className = 'thoseeyes-page';
 
@@ -240,6 +240,9 @@ export function ThoseEyesPage(router) {
     audioEl.addEventListener('canplay', () => {
       if (loadingState) loadingState.style.display = 'none';
       audioReady = true;
+      playBtn.disabled = false;
+      playBtn.removeAttribute('aria-disabled');
+      playBtn.removeAttribute('title');
     });
     const onAudioError = () => {
       if (loadingState) {

@@ -64,16 +64,20 @@ async function request(action, query = '', params = {}) {
   }
 }
 
-export async function searchTmdbTitles(query) {
-  return request('search', query);
+export async function searchTmdbTitles(query, page = 1, tipo = 'todo') {
+  return request('search', query, { page, ...(tipo === 'serie' ? { type: 'tv' } : tipo === 'pelicula' ? { type: 'movie' } : {}) });
 }
 
-export async function getTrendingTmdbTitles() {
-  return request('trending');
+export async function getTrendingTmdbTitles(page = 1) {
+  return request('trending', '', { page });
 }
 
-export async function getUpcomingTmdbTitles() {
-  return request('upcoming');
+export async function getUpcomingTmdbTitles(page = 1, { query = '', tipo = 'todo' } = {}) {
+  return request('upcoming', '', {
+    page,
+    query,
+    ...(tipo === 'serie' ? { type: 'tv' } : tipo === 'pelicula' ? { type: 'movie' } : {}),
+  });
 }
 
 /** Ficha ampliada: duración, géneros y temporadas con recuento de episodios. */
@@ -92,11 +96,22 @@ export async function getTmdbSeason(tmdbId, seasonNumber) {
 }
 
 /** Descubrir por género (ids de TMDB). */
-export async function discoverTmdbTitles(tipo, genre = '') {
+export async function discoverTmdbTitles(tipo, filters = {}) {
+  if (typeof filters === 'string') filters = { genre: filters };
   return request('discover', '', {
     type: tipo === 'pelicula' || tipo === 'movie' ? 'movie' : 'tv',
-    genre,
+    genre: filters.genre,
+    query: filters.query,
+    yearFrom: filters.yearFrom,
+    yearTo: filters.yearTo,
+    rating: filters.rating,
+    sort: filters.sort,
+    page: filters.page || 1,
   });
+}
+
+export async function getTmdbCollection(collection, { tipo = 'todo', page = 1 } = {}) {
+  return request('collection', '', { collection, type: tipo, page });
 }
 
 /** Géneros habituales de TMDB para el explorador. */

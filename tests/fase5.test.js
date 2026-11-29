@@ -178,23 +178,25 @@ test('«un año hoy» solo trae fotos del mismo día de años anteriores', () =>
 
 /* ---------- pantallas ---------- */
 
-test('Sentimientos añade mejor racha, tira de días y widget', async () => {
+test('Sentimientos integra el calendario del mes y conserva el widget de racha', async () => {
   const page = await read('tamp/src/pages/Sentimientos.js');
 
-  assert.match(page, /import \{ bestStreak, lastNDays \}/);
-  assert.match(page, /best: bestStreak\(historyMap\)/);
-  assert.match(page, /recent: lastNDays\(historyMap, 14, todayISO\(\)\)/);
-  assert.match(page, /mejor racha/);
-  assert.match(page, /pro-strip/);
-  assert.match(page, /saveStreakWidget\(\{ days: stats\.streak, best: stats\.best \}\)/);
+  assert.ok(page.includes('id="sentMonthCal"'));
+  assert.ok(page.includes('data-month-person="self"'));
+  assert.ok(page.includes('data-month-person="partner"'));
+  assert.ok(page.includes('monthCalendar(stateFor(who), month)'));
+  assert.ok(page.includes('let month = new Date()'));
+  assert.ok(page.includes('saveStreakWidget({ days: stats.streak, best: stats.best })'));
+  assert.ok(!page.includes('pro-strip'));
+  assert.ok(!page.includes('mejor racha'));
+  assert.ok(!page.includes('sentWeekDays'));
 });
-
-test('Razones pinta la razón del día con el helper y la guarda para el widget', async () => {
+test('Razones pinta la razón de hoy con el helper y la guarda para el widget', async () => {
   const page = await read('tamp/src/pages/Razones.js');
 
   assert.match(page, /import \{ reasonOfDay \}/);
   assert.match(page, /id="razonDelDia"/);
-  assert.match(page, /Razón del día/);
+  assert.match(page, /La razón de hoy/);
   assert.match(page, /reasonOfDay\(abiertas, todayISO\(\)\)/);
   assert.match(page, /saveReasonWidget\(\{ text: pick\.item\.text/);
 });

@@ -11,7 +11,10 @@ export function localTmdbApi() {
       server.middlewares.use(async (req, res, next) => {
         const pathname = new URL(req.url || '/', 'http://localhost').pathname;
         if (pathname !== '/api/tmdb') return next();
-        const result = await handleTmdbRequest(req);
+        // Si la migración del limitador todavía no está aplicada en Supabase,
+        // el servidor local usa un contador en memoria con el mismo límite.
+        // Producción continúa exigiendo el RPC compartido entre instancias.
+        const result = await handleTmdbRequest(req, { localRateLimit: true });
         res.statusCode = result.status;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'private, max-age=120');

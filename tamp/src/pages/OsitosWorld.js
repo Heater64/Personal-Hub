@@ -1,514 +1,196 @@
-/* ==========================================
-   OSITOSWORLD — biblioteca de personajes
-   Integrada en el sistema de la app: cabecera
-   del sistema, chips de sección, tarjetas con
-   la librería y detalles en el sheet compartido.
-   (Antes era una web-isla con navbar, sidebar,
-   paleta azul/dorado y fuente propias.)
-   ========================================== */
-
 import '../styles/ositos.css';
-import { h, icon, openSheet, closeSheets, toast, emptyState } from '../components/ui.js';
+import { icon, toast } from '../components/ui.js';
 import { buildVideoPlayer } from '../components/MediaLightbox.js';
 import { renderPageHeader } from '../components/PageHeader.js';
-import { escapeHtml } from '../utils/escape.js';
-import { CHARACTERS, LORE, WORLD_PLACES, SAGAS } from '../data/ositos-data.js';
+import { escapeHtml as e, safeUrl } from '../utils/escape.js';
 import { userPrefKey } from '../utils/userStorage.js';
+import { userStore } from '../stores/user.store.js';
+import { db } from '../services/db.service.js';
+import { emptyOsitosWorld, normalizeOsitosWorld, restoreConfirmedOsitosCharacters, makeOsitosId } from '../data/ositos-world.model.js';
+import { createOsitosViewState } from './ositos/navigation.js';
 
-const INTRO_VIDEO_URL = 'https://res.cloudinary.com/dcsent4fs/video/upload/v1787071569/VID_20260802_150647_233_dcsau2.mp4';
-
-const hasText = (v) =>
-  v !== undefined && v !== null && typeof v === 'string' && v.trim() !== '' && v.trim() !== '.';
-
-const FAVORITES_KEY = () => userPrefKey('ositosWorld.favorites');
-
-function migrateLegacyKeys() {
-  // Los favoritos antiguos vivían en claves sin scope de usuario
-  const base = 'ositosWorld.favorites';
-  const scoped = userPrefKey(base);
-  if (localStorage.getItem(base) && !localStorage.getItem(scoped)) {
-    localStorage.setItem(scoped, localStorage.getItem(base));
-  }
-  localStorage.removeItem(base);
-}
-
-const ROLE_META = {
-  heroe:  { label: 'Héroe',   tone: 'is-blue' },
-  villano:{ label: 'Villano', tone: 'is-rose' },
-  aliado: { label: 'Aliado',  tone: 'is-green' }
-};
-const roleMeta = (role) => ROLE_META[role] || { label: role || 'Personaje', tone: 'is-amber' };
-
-const SECTIONS = [
-  { id: 'inicio',     label: 'Inicio',      icon: 'home' },
-  { id: 'biblioteca', label: 'Biblioteca',  icon: 'book' },
-  { id: 'personajes', label: 'Personajes',  icon: 'user' },
-  { id: 'favoritos',  label: 'Favoritos',   icon: 'heart' }
-];
+const TABS = [{ id:'mundo', label:'Mundo', icon:'home' }, { id:'historias', label:'Historias', icon:'book' }, { id:'personajes', label:'Personajes', icon:'user' }];
+const TYPES = { character:['characters','Personaje'], story:['stories','Historia'], saga:['sagas','Saga'], place:['places','Lugar'] };
+const favKey = () => userPrefKey('ositosWorld.favorites');
+const safe = value => safeUrl(value) || '';
+const published = records => records.filter(item => item.status === 'published');
+const art = (url, alt='') => safe(url) ? `<img src="${safe(url)}" alt="${e(alt)}" loading="lazy">` : '<span class="ow-art-placeholder" aria-hidden="true"><i></i></span>';
+const empty = (title, copy) => `<div class="ow-empty"><span class="ow-empty__mark"></span><h3>${e(title)}</h3><p>${e(copy)}</p></div>`;
 
 export function OsitosWorldPage(router) {
-  const page = document.createElement('div');
-  page.className = 'ositos-page';
+  const page = document.createElement('main'); page.className='ositos-world';
+  let world=emptyOsitosWorld(), progress={}, favorites=new Set(), tab='mundo', screen='explore', query='', onlyFav=false;
+  let selected='', storyId='', chapterIndex=0, snapshot=null, type='character', editId='', archive=null, error='', alive=true;
+  try { const value=JSON.parse(localStorage.getItem(favKey())||'[]'); favorites=new Set(Array.isArray(value)?value:[]); } catch {}
+  const records = key => world[TYPES[key][0]];
+  const character = id => world.characters.find(item=>item.id===id);
+  const story = id => world.stories.find(item=>item.id===id);
+  const currentStory = () => story(storyId);
+  const currentChapter = () => currentStory()?.chapters?.[chapterIndex];
+  const header = (title, subtitle='', back=false, actions='') => renderPageHeader({ title, subtitle, back, backLabel:'Volver', actions:`${actions}${userStore.isAdmin&&screen!=='reader'?`<button type="button" class="icon-btn" data-studio aria-label="Abrir Estudio creativo" title="Estudio creativo">${icon('gear',19)}</button>`:''}`, className:'ow-header' });
 
-  migrateLegacyKeys();
-
-  let activeSection = 'inicio';
-  let favorites = new Set();
-  let searchQuery = '';
-
-  try {
-    const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY()) || '[]');
-    favorites = new Set(Array.isArray(saved) ? saved : []);
-  } catch { favorites = new Set(); }
-
-  const saveFavorites = () => {
-    try { localStorage.setItem(FAVORITES_KEY(), JSON.stringify([...favorites])); } catch { /* cuota */ }
-  };
-
-  const isFav = (id) => favorites.has(id);
-
-  function toggleFav(id, name) {
-    if (favorites.has(id)) {
-      favorites.delete(id);
-      toast('Quitado de favoritos');
-    } else {
-      favorites.add(id);
-      toast(`${name || 'Añadido'} en favoritos ♥`);
-    }
-    saveFavorites();
-    paintAll();
+  async function load() {
+    try { const [data, reading]=await Promise.all([db.getOsitosWorld(),db.getOsitosWorldProgress()]); if(!alive)return; world=restoreConfirmedOsitosCharacters(data); progress=reading||{}; error=''; }
+    catch(err) { error=err?.message||'No se pudo cargar el contenido.'; }
+    if(alive) render();
+  }
+  function go(next) {
+    const nextView=createOsitosViewState({screen,tab,selected,storyId,chapterIndex,type,editId},next);
+    history.pushState({...(history.state||{}),__phInPage:true,__ositosView:nextView},'');
+    ({screen,tab,selected,storyId,chapterIndex,type,editId}=nextView); render();
+  }
+  function setTab(value) { if(TABS.some(item=>item.id===value)&&(screen!=='explore'||tab!==value))go({screen:'explore',tab:value}); }
+  function saveProgress() {
+    const current=currentStory(), chapter=currentChapter(); if(!current||!chapter)return;
+    progress={...progress,[current.id]:{chapterId:chapter.id,chapterIndex,updatedAt:Date.now()}};
+    db.saveOsitosWorldProgress(progress).catch(()=>{});
+  }
+  function tabs() { return `<nav class="ow-tabs" role="tablist" aria-label="Secciones de OsitosWorld">${TABS.map(item=>`<button type="button" class="ow-tab${screen==='explore'&&tab===item.id?' is-active':''}" role="tab" aria-selected="${screen==='explore'&&tab===item.id}" data-tab="${item.id}">${icon(item.icon,18)}<span>${item.label}</span></button>`).join('')}</nav>`; }
+  function hero() {
+    const cover=safe(world.world.coverUrl);
+    return `<section class="ow-hero">${cover?`<img class="ow-hero__art" src="${cover}" alt="Ilustración de OsitosWorld" fetchpriority="high">`:'<div class="ow-hero__art ow-hero__art--empty" aria-hidden="true"><i></i><b></b></div>'}<div class="ow-hero__copy"><p class="ow-eyebrow">UN UNIVERSO POR CONSTRUIR</p><h2>${e(world.world.name||'OsitosWorld')}</h2><p>${world.world.description?e(world.world.description):'Este espacio está listo para crecer cuando quieras.'}</p><div class="ow-hero__actions">${published(world.stories).length?'<button class="ow-button ow-button--primary" data-jump="historias">Explorar historias →</button>':''}${safe(world.world.introVideoUrl)?'<button class="ow-button ow-button--quiet" data-video>Ver introducción</button>':''}${!cover&&userStore.isAdmin?'<button class="ow-button ow-button--quiet" data-world>Configurar portada</button>':''}</div></div></section>`;
+  }
+  function characterCard(item) {
+    const active=favorites.has(item.id);
+    return `<article class="ow-character"><button type="button" class="ow-character__open" data-character="${e(item.id)}" aria-label="Abrir ${e(item.name)}"><span class="ow-character__art">${art(item.imageUrl,item.name)}</span><span class="ow-character__name">${e(item.name)}</span></button><button type="button" class="ow-favorite${active?' is-active':''}" data-favorite="${e(item.id)}" aria-label="${active?'Quitar de favoritos':'Añadir a favoritos'}" aria-pressed="${active}">${icon('heart',18)}</button></article>`;
+  }
+  function bookCard(item) { return `<button type="button" class="ow-book" data-story="${e(item.id)}" aria-label="Abrir ${e(item.title)}"><span class="ow-book__cover">${art(item.coverUrl)}</span><span class="ow-book__title">${e(item.title)}</span>${item.chapters.length?`<span class="ow-book__meta">${item.chapters.length} ${item.chapters.length===1?'capítulo':'capítulos'}</span>`:''}</button>`; }
+  function worldView() {
+    const chars=published(world.characters), stories=published(world.stories), places=published(world.places);
+    return `${header('OsitosWorld','',true)}${hero()}<section class="ow-section"><div class="ow-section__heading"><h2>Personajes</h2>${chars.length?'<button class="ow-text-button" data-jump="personajes">Ver todos</button>':''}</div>${chars.length?`<div class="ow-featured">${chars.slice(0,4).map(characterCard).join('')}</div>`:empty('Aún no hay personajes publicados',userStore.isAdmin?'Puedes añadirlos desde el Estudio creativo.':'Este universo está creciendo.')}</section>
+      <section class="ow-section"><div class="ow-section__heading"><h2>Historias</h2>${stories.length?'<button class="ow-text-button" data-jump="historias">Abrir biblioteca</button>':''}</div>${stories.length?`<div class="ow-books">${stories.slice(0,4).map(bookCard).join('')}</div>`:empty('La biblioteca está vacía',userStore.isAdmin?'Puedes crear una historia desde el Estudio.':'Aquí aparecerán los cuentos cuando estén listos.')}</section>
+      ${places.length?`<section class="ow-section"><div class="ow-section__heading"><h2>Lugares</h2></div><div class="ow-places">${places.map(item=>`<article class="ow-place">${art(item.imageUrl,item.name)}<div><h3>${e(item.name)}</h3>${item.description?`<p>${e(item.description)}</p>`:''}</div></article>`).join('')}</div></section>`:''}`;
+  }
+  function charactersView() {
+    const list=published(world.characters).filter(item=>(!onlyFav||favorites.has(item.id))&&(!query||`${item.name} ${item.role||''} ${item.description} ${item.personality||''}`.toLowerCase().includes(query.toLowerCase())));
+    return `${header('Personajes','Una colección de personajes')}<div class="ow-controls"><label class="ow-search">${icon('search',17)}<input id="owSearch" type="search" value="${e(query)}" placeholder="Buscar personajes" aria-label="Buscar personajes"></label><div class="ow-filter" role="group" aria-label="Filtrar personajes"><button data-filter="all" class="${onlyFav?'':'is-active'}">Todos</button><button data-filter="favorites" class="${onlyFav?'is-active':''}">Favoritos</button></div></div>${list.length?`<div class="ow-character-grid">${list.map(characterCard).join('')}</div>`:empty(query?'Sin resultados':onlyFav?'Aún no hay favoritos':'Aún no hay personajes publicados',query?'Prueba con otro nombre.':userStore.isAdmin?'Añade contenido desde el Estudio creativo.':'Este universo está creciendo.')}${userStore.isAdmin?'<button class="ow-button ow-button--primary" data-new="character">Crear personaje</button>':''}`;
+  }
+  function storiesView() {
+    const list=published(world.stories), resume=Object.entries(progress).map(([id,data])=>({item:story(id),data})).find(row=>row.item?.status==='published');
+    const sagas=published(world.sagas).map(saga=>({saga,stories:list.filter(item=>item.sagaId===saga.id||saga.storyIds.includes(item.id))})).filter(group=>group.stories.length);
+    const grouped=new Set(sagas.flatMap(group=>group.stories.map(item=>item.id))), independent=list.filter(item=>!grouped.has(item.id));
+    return `${header('Historias','La biblioteca de OsitosWorld')}${resume?`<button class="ow-resume" data-resume="${e(resume.item.id)}"><span>${art(resume.item.coverUrl)}</span><span><small>CONTINUAR LEYENDO</small><strong>${e(resume.item.title)}</strong><span>Capítulo ${(Number(resume.data.chapterIndex)||0)+1}</span></span>→</button>`:''}${sagas.map(group=>`<section class="ow-section"><div class="ow-section__heading"><h2>${e(group.saga.title)}</h2></div>${group.saga.description?`<p class="ow-saga-description">${e(group.saga.description)}</p>`:''}<div class="ow-books">${group.stories.map(bookCard).join('')}</div></section>`).join('')}${independent.length?`<section class="ow-section">${sagas.length?'<div class="ow-section__heading"><h2>Historias independientes</h2></div>':''}<div class="ow-books">${independent.map(bookCard).join('')}</div></section>`:''}${list.length? '':empty('La biblioteca está vacía',userStore.isAdmin?'Puedes empezar una historia desde el Estudio creativo.':'Los cuentos aparecerán aquí cuando estén listos.')}${userStore.isAdmin?'<button class="ow-button ow-button--primary" data-new="story">Crear historia</button>':''}`;
+  }
+  function characterDetail() {
+    const item=character(selected); if(!item||item.status!=='published')return `${header('Personaje','',true)}${empty('Personaje no disponible','Puede que se haya archivado.')}`;
+    const related=item.relationships.map(rel=>({rel,person:character(rel.characterId)})).filter(row=>row.person?.status==='published'), linked=item.storyIds.map(story).filter(row=>row?.status==='published');
+    const roleLabel={heroe:'Héroe',villano:'Villano',aliado:'Aliado'}[item.role]||'';
+    const friends=(item.friends||[]).map(name=>world.characters.find(candidate=>candidate.name===name&&candidate.status==='published')).filter(Boolean);
+    return `${header(item.name,'',true)}<article class="ow-detail"><div class="ow-detail__portrait">${art(item.imageUrl,item.name)}</div><div class="ow-detail__copy"><h2>${e(item.name)}</h2>${roleLabel?`<p class="ow-eyebrow">${e(item.emoji||'')} ${roleLabel}</p>`:''}${item.description?`<section><h3>Descripción</h3><p>${e(item.description)}</p></section>`:''}${item.story?`<section><h3>Historia</h3><p>${e(item.story)}</p></section>`:''}${item.personality?`<section><h3>Personalidad</h3><p>${e(item.personality)}</p></section>`:''}${item.curiosities?`<section><h3>Un detalle suyo</h3><p>${e(item.curiosities)}</p></section>`:''}${item.home?`<section><h3>Vive en</h3><p>${e(item.home)}</p></section>`:''}${friends.length?`<section><h3>Amistades</h3>${friends.map(person=>`<button class="ow-related" data-character="${e(person.id)}">${art(person.imageUrl)}${e(person.name)}</button>`).join('')}</section>`:''}${related.length?`<section><h3>Relaciones</h3>${related.map(row=>`<button class="ow-related" data-character="${e(row.person.id)}">${art(row.person.imageUrl)}${e(row.person.name)}${row.rel.label?` · ${e(row.rel.label)}`:''}</button>`).join('')}</section>`:''}${linked.length?`<section><h3>Aparece en</h3><div class="ow-books">${linked.map(bookCard).join('')}</div></section>`:''}${item.illustrations.some(safe)?`<section><h3>Ilustraciones</h3><div class="ow-gallery">${item.illustrations.filter(safe).map(src=>`<img src="${safe(src)}" alt="Ilustración de ${e(item.name)}" loading="lazy">`).join('')}</div></section>`:''}<button class="ow-fav-detail" data-favorite="${e(item.id)}">${icon('heart',18)} ${favorites.has(item.id)?'Quitar de favoritos':'Añadir a favoritos'}</button></div></article>`;
+  }
+  function storyDetail() {
+    const item=currentStory(); if(!item||item.status!=='published')return `${header('Historia','',true)}${empty('Historia no disponible','Puede que se haya archivado.')}`;
+    const chars=item.characterIds.map(character).filter(row=>row?.status==='published'), index=Number(progress[item.id]?.chapterIndex)||0;
+    return `${header(item.title,'',true)}<article class="ow-story-detail"><div class="ow-story-detail__cover">${art(item.coverUrl)}</div><div class="ow-story-detail__copy"><h2>${e(item.title)}</h2>${item.synopsis?`<p>${e(item.synopsis)}</p>`:''}${item.chapters.length?`<button class="ow-button ow-button--primary" data-read="${e(item.id)}">${index?'Continuar leyendo':'Leer historia'}</button><section class="ow-chapter-index"><h3>Capítulos</h3><ol>${item.chapters.map((ch,i)=>`<li><button data-read="${e(item.id)}" data-chapter="${i}"><span>${String(i+1).padStart(2,'0')}</span>${e(ch.title)}</button></li>`).join('')}</ol></section>`:empty('Esta historia aún no tiene capítulos','El contenido se está preparando.')}${chars.length?`<section><h3>Personajes</h3>${chars.map(row=>`<button class="ow-related" data-character="${e(row.id)}">${art(row.imageUrl)}${e(row.name)}</button>`).join('')}</section>`:''}</div></article>`;
+  }
+  function readerView() {
+    const item=currentStory(), ch=currentChapter(); if(!item||!ch||item.status!=='published')return `${header('Lector','',true)}${empty('Capítulo no disponible','Puede que se haya archivado.')}`;
+    const percent=Math.round((chapterIndex+1)/item.chapters.length*100);
+    return `<div class="ow-reader-top"><button data-back-screen>${icon('arrow-left',19)} ${e(item.title)}</button><span>Capítulo ${chapterIndex+1} de ${item.chapters.length}</span></div><div class="ow-reader-progress" role="progressbar" aria-label="Progreso de lectura" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${percent}%"></i></div><article class="ow-reader"><p class="ow-eyebrow">${e(item.title)} · CAPÍTULO ${chapterIndex+1}</p><h1>${e(ch.title)}</h1>${safe(ch.illustrationUrl)?`<img class="ow-reader__illustration" src="${safe(ch.illustrationUrl)}" alt="" loading="lazy">`:''}<div class="ow-reader__body">${ch.content.split(/\n\s*\n/).map(text=>`<p>${e(text).replace(/\n/g,'<br>')}</p>`).join('')}</div><nav class="ow-reader-nav">${chapterIndex?'<button class="ow-button ow-button--quiet" data-step="-1">Capítulo anterior</button>':'<span></span>'}${chapterIndex+1<item.chapters.length?'<button class="ow-button ow-button--primary" data-step="1">Siguiente capítulo</button>':'<button class="ow-button ow-button--primary" data-back-screen>Terminar lectura</button>'}</nav></article>`;
   }
 
-  /* ==========================================
-     BÚSQUEDA
-     ========================================== */
-  function searchAll(query) {
-    const q = query.toLowerCase().trim();
-    if (!q) return [];
-    return CHARACTERS.filter(c =>
-      c.name.toLowerCase().includes(q) ||
-      (c.role || '').toLowerCase().includes(q) ||
-      (c.personality && c.personality.toLowerCase().includes(q)) ||
-      (c.description && c.description.toLowerCase().includes(q))
-    );
+  function studioView() {
+    if(!userStore.isAdmin)return `${header('Estudio','',true)}${empty('Acceso restringido','Solo la cuenta administradora puede gestionar este contenido.')}`;
+    return `${header('Estudio creativo','Gestiona el contenido de OsitosWorld',true)}<p class="ow-studio-note">Los registros nuevos empiezan como borrador. Solo el contenido publicado aparece en las pantallas públicas.</p><section class="ow-studio-group"><h2>Contenido</h2>${Object.entries(TYPES).map(([key,[collection,label]])=>`<div class="ow-studio-row"><span><strong>${label}</strong><small>${world[collection].length} registros</small></span><button class="ow-button ow-button--quiet" data-manage="${key}">Gestionar</button><button class="ow-button ow-button--small" data-new="${key}" aria-label="Crear ${label.toLowerCase()}">${icon('plus',17)}</button></div>`).join('')}<div class="ow-studio-row"><span><strong>Portada y vídeo</strong><small>Configuración del mundo</small></span><button class="ow-button ow-button--quiet" data-world>Editar</button></div><div class="ow-studio-row"><span><strong>Archivo heredado</strong><small>Origen pendiente de revisión</small></span><button class="ow-button ow-button--quiet" data-archive>Revisar</button></div></section>`;
   }
-
-  /* ==========================================
-     TARJETA DE PERSONAJE
-     ========================================== */
-  function charCard(c) {
-    const meta = roleMeta(c.role);
-    const hasImg = hasText(c.image) && c.image.length > 0;
-    const fav = isFav(c.id);
-
-    const art = hasImg
-      ? h('div', { class: 'os-char__img' }, h('img', { src: c.image, alt: '', loading: 'lazy' }))
-      : h('div', { class: 'os-char__img os-char__img--emoji' }, h('span', null, c.emoji || '🧸'));
-
-    const card = h('button', {
-      class: 'os-char lift',
-      type: 'button',
-      'aria-label': `Abrir ${c.name}`
-    },
-      art,
-      h('span', { class: `chip is-tone ${meta.tone} os-char__role` }, meta.label),
-      h('span', { class: 'os-char__name' }, c.name)
-    );
-    card.addEventListener('click', () => openCharacter(c));
-
-    // El corazón vive fuera del botón (no se anidan botones)
-    const favBtn = h('button', {
-      class: `os-fav${fav ? ' is-on' : ''}`,
-      type: 'button',
-      'data-id': c.id,
-      'aria-label': fav ? 'Quitar de favoritos' : 'Añadir a favoritos',
-      title: fav ? 'Quitar de favoritos' : 'Añadir a favoritos',
-      html: icon('heart', 15)
-    });
-    favBtn.addEventListener('click', () => toggleFav(c.id, c.name));
-
-    return h('div', { class: 'os-char-wrap' }, card, favBtn);
+  const field=(name,label,value='',long=false,required=false)=>`<label class="ow-field${long?' ow-field--wide':''}"><span>${label}</span>${long?`<textarea name="${name}" rows="${name==='chapters'?9:4}" ${required?'required':''}>${e(value||'')}</textarea>`:`<input name="${name}" value="${e(value||'')}" ${required?'required':''}>`}</label>`;
+  const uploadField=()=>`<label class="ow-field ow-field--wide"><span>Subir ilustración opcional</span><input type="file" name="upload" accept="image/*"><small>Almacenamiento compartido de la galería · máximo 5 MB</small></label>`;
+  function editorView() {
+    if(!userStore.isAdmin||!snapshot)return studioView();
+    const isWorld=type==='world', existing=isWorld?world.world:records(type).find(row=>row.id===editId), data=existing||{}, isEdit=!isWorld&&!!existing;
+    let fields='';
+    if(isWorld)fields=`${field('name','Nombre',data.name||'OsitosWorld',false,true)}${field('coverUrl','URL de portada',data.coverUrl)}${field('description','Descripción',data.description,true)}${field('introVideoUrl','URL del vídeo de introducción',data.introVideoUrl)}`;
+    if(type==='character')fields=`${field('name','Nombre',data.name,false,true)}${field('imageUrl','URL de ilustración principal',data.imageUrl)}${field('description','Descripción',data.description,true)}${field('story','Historia',data.story,true)}${field('personality','Personalidad',data.personality,true)}${field('illustrations','URLs de ilustraciones (una por línea)',(data.illustrations||[]).join('\n'),true)}${field('relationships','Relaciones JSON [{"characterId":"...","label":"..."}]',JSON.stringify(data.relationships||[],null,2),true)}${field('storyIds','IDs de historias separados por comas',(data.storyIds||[]).join(', '))}${uploadField()}`;
+    if(type==='story')fields=`${field('title','Título',data.title,false,true)}${field('coverUrl','URL de portada',data.coverUrl)}${field('synopsis','Sinopsis',data.synopsis,true)}${field('sagaId','ID de saga (opcional)',data.sagaId)}${field('characterIds','IDs de personajes separados por comas',(data.characterIds||[]).join(', '))}${field('chapters','Capítulos JSON: [{"id":"...","title":"...","content":"...","illustrationUrl":"..."}]',JSON.stringify(data.chapters||[],null,2),true,true)}${uploadField()}`;
+    if(type==='saga')fields=`${field('title','Nombre',data.title,false,true)}${field('coverUrl','URL de portada',data.coverUrl)}${field('description','Descripción',data.description,true)}${field('storyIds','IDs de historias separados por comas',(data.storyIds||[]).join(', '))}${uploadField()}`;
+    if(type==='place')fields=`${field('name','Nombre',data.name,false,true)}${field('imageUrl','URL de ilustración',data.imageUrl)}${field('description','Descripción',data.description,true)}${uploadField()}`;
+    return `${header(isWorld?'Portada y vídeo':`${isEdit?'Editar':'Crear'} ${TYPES[type][1]}`,'',true)}<form id="owEditor" class="ow-editor" data-type="${type}" data-id="${e(editId)}"><div class="ow-form-grid">${fields}</div><p class="ow-editor__status">${isWorld?'Configuración del mundo':`Estado actual: ${e(data.status||'borrador')}${isEdit?'':' · se guardará como borrador'}`}</p><div class="ow-editor__actions"><button class="ow-button ow-button--primary" type="submit" data-status="draft">Guardar borrador</button>${isWorld?'':`<button class="ow-button ow-button--quiet" type="submit" data-status="published">${data.status==='published'?'Guardar cambios publicados':'Publicar'}</button>${isEdit?'<button class="ow-button ow-button--danger" type="button" data-archive-record>Archivar</button>':''}`}</div><p class="ow-save-message" aria-live="polite"></p></form>`;
   }
-
-  /* ==========================================
-     VISTAS
-     ========================================== */
-  /* ==========================================
-     LUGARES Y SAGAS
-     ========================================== */
-  function placeCardHTML(place) {
-    return `
-      <article class="os-place">
-        <span class="os-place__emoji">${place.emoji || '🌿'}</span>
-        <b class="os-place__name">${escapeHtml(place.name)}</b>
-        <p class="os-place__text">${escapeHtml(place.description)}</p>
-      </article>
-    `;
+  function listView() {
+    const [key,label]=TYPES[type], items=world[key];
+    return `${header(`${label}s`,'Incluye borradores, publicados y archivados',true)}<div class="ow-studio-list">${items.length?items.map(item=>`<article class="ow-studio-item"><span class="ow-studio-item__thumb">${art(item.imageUrl||item.coverUrl)}</span><span><strong>${e(item.name||item.title)}</strong><small>${e(item.status)} · ID ${e(item.id)}${type==='story'?` · ${item.chapters.length} capítulos`:''}</small></span><button class="ow-button ow-button--quiet" data-edit="${e(item.id)}">Editar</button></article>`).join(''):empty('Aún no hay registros','Crea el primero cuando quieras.')}</div><button class="ow-button ow-button--primary" data-new="${type}">Crear ${label.toLowerCase()}</button>`;
   }
-
-  /** Tarjeta de saga para Inicio: lleva a la biblioteca. */
-  function sagaCardHTML(saga) {
-    const n = saga.chapters.length;
-    return `
-      <button type="button" class="os-saga" data-go="biblioteca" aria-label="Leer ${escapeHtml(saga.title)} en la biblioteca">
-        <span class="os-saga__emoji">${saga.emoji || '📖'}</span>
-        <span class="os-saga__body">
-          <b class="os-saga__title">${escapeHtml(saga.title)}</b>
-          <span class="os-saga__meta">${escapeHtml(saga.subtitle)} · ${n} ${n === 1 ? 'capítulo' : 'capítulos'}</span>
-          <span class="os-saga__desc">${escapeHtml(saga.description)}</span>
-        </span>
-      </button>
-    `;
+  function archiveView() {
+    if(!archive)return `${header('Archivo heredado','',true)}${empty('Cargando archivo','El catálogo se carga únicamente al abrir esta revisión.')}`;
+    return `${header('Archivo heredado','Origen sin verificar; oculto en las pantallas públicas',true)}<p class="ow-studio-note">Se conservan datos y referencias multimedia para revisión. No se han borrado.</p><div class="ow-archive-counts"><span>${archive.CHARACTERS.length} personajes</span><span>${archive.WORLD_PLACES.length} lugares</span><span>${archive.SAGAS.length} sagas</span><span>1 vídeo</span></div><section class="ow-archive-section"><h2>Vídeo de introducción</h2><p><a href="${safe(archive.LEGACY_INTRO_VIDEO_URL)}" target="_blank" rel="noopener noreferrer">Abrir el vídeo archivado</a></p></section>${['CHARACTERS','WORLD_PLACES','SAGAS'].map(key=>`<section class="ow-archive-section"><h2>${key==='CHARACTERS'?'Personajes':key==='WORLD_PLACES'?'Lugares':'Sagas'}</h2>${archive[key].map(item=>`<details><summary>${e(item.name||item.title)}</summary><pre>${e(JSON.stringify(item,null,2))}</pre></details>`).join('')}</section>`)}`;
   }
-
-  /** Libro completo para la biblioteca, con sus capítulos. */
-  function sagaBookHTML(saga) {
-    return `
-      <article class="card os-book-card">
-        <header class="os-book-card__head">
-          <span class="os-book-card__emoji">${saga.emoji || '📖'}</span>
-          <div class="os-book-card__titles">
-            <b class="os-book-card__title">${escapeHtml(saga.title)}</b>
-            <span class="os-book-card__sub">${escapeHtml(saga.subtitle)}</span>
-          </div>
-          <span class="chip os-book-card__count">${saga.chapters.length} cap.</span>
-        </header>
-        <p class="os-book-card__desc">${escapeHtml(saga.description)}</p>
-        <ol class="os-chapters">
-          ${saga.chapters.map((ch, i) => `
-            <li class="os-chapter">
-              <span class="os-chapter__num">${i + 1}</span>
-              <div class="os-chapter__body">
-                <b class="os-chapter__title">${escapeHtml(ch.title)}</b>
-                <p class="os-chapter__teaser">${escapeHtml(ch.teaser)}</p>
-              </div>
-            </li>
-          `).join('')}
-        </ol>
-      </article>
-    `;
+  function render() {
+    if(!alive)return;
+    let view=error?`${header('OsitosWorld')}<div class="ow-error" role="alert">${e(error)} <button class="ow-text-button" data-retry>Reintentar</button></div>`:
+      screen==='explore'?(tab==='mundo'?worldView():tab==='historias'?storiesView():charactersView()):
+      screen==='character'?characterDetail():screen==='story'?storyDetail():screen==='reader'?readerView():
+      screen==='studio'?studioView():screen==='studio-edit'?editorView():screen==='studio-list'?listView():screen==='archive'?archiveView():'';
+    page.innerHTML=`${tabs()}<div class="ow-content">${view}</div>`;
+    bind();
   }
-
-  function renderInicio() {
-    const heroes = CHARACTERS.filter(c => c.role === 'heroe').length;
-    const villanos = CHARACTERS.filter(c => c.role === 'villano').length;
-    const aliados = CHARACTERS.filter(c => c.role === 'aliado').length;
-    const featured = CHARACTERS.slice(0, 4);
-
-    return `
-      <article class="os-hero">
-        <span class="os-hero__emoji">🧸</span>
-        <h2 class="os-hero__title">Bienvenida a ${escapeHtml(LORE.name)}</h2>
-        <p class="os-hero__sub">${escapeHtml(LORE.tagline)}</p>
-        <p class="os-hero__lore">${escapeHtml(LORE.intro)}</p>
-        <div class="os-hero__actions">
-          <button type="button" class="btn" data-go="biblioteca">${icon('book', 16)} Biblioteca</button>
-          <button type="button" class="btn btn-secondary" data-go="personajes">${icon('user', 16)} Personajes</button>
-          <button type="button" class="btn btn-secondary" data-intro>${icon('video', 16)} Vídeo</button>
-        </div>
-      </article>
-
-      <div class="os-stats">
-        <div class="os-stat"><b>${CHARACTERS.length}</b><span>Personajes</span></div>
-        <div class="os-stat"><b>${heroes}</b><span>Héroes</span></div>
-        <div class="os-stat"><b>${villanos}</b><span>Villanos</span></div>
-        <div class="os-stat"><b>${aliados}</b><span>Aliados</span></div>
-        <div class="os-stat is-accent"><b>${favorites.size}</b><span>Favoritos</span></div>
-      </div>
-
-      <p class="section-title">Lugares del mundo <span class="section-title__aside">${WORLD_PLACES.length} rincones</span></p>
-      <div class="os-places">${WORLD_PLACES.map(placeCardHTML).join('')}</div>
-
-      <p class="section-title">Sagas <span class="section-title__aside">${SAGAS.length} historias por abrir</span></p>
-      <div class="os-sagas">${SAGAS.map(sagaCardHTML).join('')}</div>
-
-      <p class="section-title">Personajes destacados <span class="section-title__aside">Toca para conocerlos</span></p>
-      <div class="os-grid">${featured.map(charCardHTML).join('')}</div>
-    `;
-  }
-
-  // Versión string para usar dentro de las plantillas
-  function charCardHTML(c) {
-    const meta = roleMeta(c.role);
-    const hasImg = hasText(c.image) && c.image.length > 0;
-    const fav = isFav(c.id);
-    return `
-      <div class="os-char-wrap">
-        <button type="button" class="os-char lift" data-char-id="${escapeHtml(c.id)}" aria-label="Abrir ${escapeHtml(c.name)}">
-          ${hasImg
-            ? `<span class="os-char__img"><img src="${escapeHtml(c.image)}" alt="" loading="lazy"></span>`
-            : `<span class="os-char__img os-char__img--emoji"><span>${c.emoji || '🧸'}</span></span>`}
-          <span class="chip is-tone ${meta.tone} os-char__role">${meta.label}</span>
-          <span class="os-char__name">${escapeHtml(c.name)}</span>
-        </button>
-        <button type="button" class="os-fav${fav ? ' is-on' : ''}" data-fav-id="${escapeHtml(c.id)}"
-          aria-label="${fav ? 'Quitar de favoritos' : 'Añadir a favoritos'}"
-          title="${fav ? 'Quitar de favoritos' : 'Añadir a favoritos'}">${icon('heart', 15)}</button>
-      </div>
-    `;
-  }
-
-  function renderBiblioteca() {
-    const pages = SAGAS.reduce((n, s) => n + s.chapters.length, 0);
-    return `
-      <p class="section-title">La biblioteca <span class="section-title__aside">${SAGAS.length} sagas · ${pages} capítulos</span></p>
-      <div class="os-books">${SAGAS.map(sagaBookHTML).join('')}</div>
-      <div class="card os-book">
-        <div class="os-book__icon">${icon('video', 26)}</div>
-        <b>Entra en el mundo</b>
-        <p>Un minuto de vídeo para conocer a los ositos antes de abrir la primera página.</p>
-        <button type="button" class="btn" data-intro>${icon('video', 16)} Ver el vídeo de introducción</button>
-      </div>
-    `;
-  }
-
-  function renderPersonajes() {
-    const q = searchQuery.toLowerCase().trim();
-    const list = q ? searchAll(q) : CHARACTERS;
-
-    if (!list.length) {
-      return emptyState('search', q ? 'Sin resultados' : 'No hay personajes',
-        q ? `No se encontró nada para “${escapeHtml(q)}”.` : 'Pronto llegará más gente a este mundo.').outerHTML;
-    }
-
-    return `
-      ${q ? `<p class="section-title">Resultados <span class="section-title__aside">${list.length} para “${escapeHtml(q)}”</span></p>` : ''}
-      <div class="os-grid">${list.map(charCardHTML).join('')}</div>
-    `;
-  }
-
-  function renderFavoritos() {
-    const list = CHARACTERS.filter(c => favorites.has(c.id));
-    if (!list.length) {
-      return emptyState('heart', 'Aún no tienes favoritos',
-        'Marca el corazón en tus personajes para verlos aquí.').outerHTML;
-    }
-    return `<div class="os-grid">${list.map(charCardHTML).join('')}</div>`;
-  }
-
-  /* ==========================================
-     SHEET DE PERSONAJE
-     ========================================== */
-  function openCharacter(c) {
-    const meta = roleMeta(c.role);
-    const fav = isFav(c.id);
-    const friends = (c.friends || []).filter(hasText)
-      .map(name => CHARACTERS.find(ch => ch.name === name))
-      .filter(Boolean);
-
-    openSheet(c.name, () => {
-      const body = h('div', { class: 'os-sheet' });
-
-      const hasImg = hasText(c.image) && c.image.length > 0;
-      const art = hasImg
-        ? h('div', { class: 'os-sheet__img' }, h('img', { src: c.image, alt: c.name, loading: 'lazy' }))
-        : h('div', { class: 'os-sheet__img os-sheet__img--emoji' }, h('span', null, c.emoji || '🧸'));
-      body.append(art);
-
-      body.append(h('div', { class: 'os-sheet__head' },
-        h('span', { class: `chip is-tone ${meta.tone}` }, meta.label),
-        h('b', null, c.name)
-      ));
-
-      const section = (title, text) => {
-        if (!hasText(text)) return null;
-        return h('div', { class: 'os-sheet__sec' }, h('h4', null, title), h('p', null, text));
-      };
-      const desc = section('Descripción', c.description);
-      if (desc) body.append(desc);
-      const pers = section('Personalidad', c.personality);
-      if (pers) body.append(pers);
-      const curio = section('Curiosidad', c.curiosities);
-      if (curio) body.append(curio);
-      const home = section('Vive en', c.home);
-      if (home) body.append(home);
-
-      if (friends.length) {
-        const chips = h('div', { class: 'os-sheet__chips' });
-        friends.forEach(f => {
-          const chip = h('button', { class: 'chip chip--plain', type: 'button' },
-            `${f.emoji || '🧸'} ${f.name}`);
-          chip.addEventListener('click', () => {
-            closeSheets();
-            setTimeout(() => openCharacter(f), 120);
-          });
-          chips.append(chip);
-        });
-        body.append(h('div', { class: 'os-sheet__sec' }, h('h4', null, 'Amigos'), chips));
+  async function enterStudio() { if(!userStore.isAdmin)return; try { snapshot=await db.getOsitosWorldSnapshot(); go({screen:'studio'}); } catch(err) { toast(err?.message||'No se pudo abrir el estudio.'); } }
+  async function openArchive() { archive=null; go({screen:'archive'}); try { archive=await import('../data/ositos-data.archive.js'); if(alive&&screen==='archive')render(); } catch { toast('No se pudo abrir el archivo.'); } }
+  function startReader(id,index) { const item=story(id); if(!item||item.status!=='published'||!item.chapters.length)return; storyId=id; chapterIndex=Number.isInteger(index)?Math.max(0,Math.min(index,item.chapters.length-1)):Math.min(progress[id]?.chapterIndex||0,item.chapters.length-1); saveProgress(); go({screen:'reader',storyId:id,chapterIndex}); }
+  async function saveEditor(form,status) {
+    if(!userStore.isAdmin||!snapshot)return;
+    const feedback=form.querySelector('.ow-save-message'), submit=form.querySelector('[type=submit]'), values=new FormData(form), targetType=form.dataset.type;
+    try {
+      let record;
+      if(targetType==='world')record={name:String(values.get('name')||'').trim(),description:String(values.get('description')||'').trim(),coverUrl:String(values.get('coverUrl')||'').trim(),introVideoUrl:String(values.get('introVideoUrl')||'').trim()};
+      else {
+        const previous=records(targetType).find(row=>row.id===form.dataset.id);
+        record={...(previous||{}),id:previous?.id||makeOsitosId(targetType),status:previous?.status||'draft'};
+        if(targetType==='character')Object.assign(record,{name:String(values.get('name')||'').trim(),imageUrl:String(values.get('imageUrl')||'').trim(),description:String(values.get('description')||'').trim(),story:String(values.get('story')||'').trim(),personality:String(values.get('personality')||'').trim(),illustrations:String(values.get('illustrations')||'').split('\n').map(x=>x.trim()).filter(Boolean),relationships:JSON.parse(String(values.get('relationships')||'[]')),storyIds:String(values.get('storyIds')||'').split(',').map(x=>x.trim()).filter(Boolean)});
+        if(targetType==='story')Object.assign(record,{title:String(values.get('title')||'').trim(),coverUrl:String(values.get('coverUrl')||'').trim(),synopsis:String(values.get('synopsis')||'').trim(),sagaId:String(values.get('sagaId')||'').trim(),characterIds:String(values.get('characterIds')||'').split(',').map(x=>x.trim()).filter(Boolean),chapters:JSON.parse(String(values.get('chapters')||'[]'))});
+        if(targetType==='saga')Object.assign(record,{title:String(values.get('title')||'').trim(),coverUrl:String(values.get('coverUrl')||'').trim(),description:String(values.get('description')||'').trim(),storyIds:String(values.get('storyIds')||'').split(',').map(x=>x.trim()).filter(Boolean)});
+        if(targetType==='place')Object.assign(record,{name:String(values.get('name')||'').trim(),imageUrl:String(values.get('imageUrl')||'').trim(),description:String(values.get('description')||'').trim()});
+        if(!record.name&&!record.title)throw new Error('Escribe un nombre o título.');
+        if(targetType==='story'&&(!Array.isArray(record.chapters)||record.chapters.some(ch=>!ch.id||!ch.title||!ch.content)))throw new Error('Cada capítulo requiere id, título y contenido.');
+        if(targetType==='character'&&!Array.isArray(record.relationships))throw new Error('Las relaciones deben ser una lista JSON.');
+        record.status=status;
       }
-
-      const favBtn = h('button', {
-        class: `btn btn--block${fav ? ' is-on' : ''}`,
-        type: 'button',
-        html: icon('heart', 16) + (fav ? 'Quitar de favoritos' : 'Guardar en favoritos')
-      });
-      favBtn.addEventListener('click', () => {
-        toggleFav(c.id, c.name);
-        const now = isFav(c.id);
-        favBtn.classList.toggle('is-on', now);
-        favBtn.innerHTML = icon('heart', 16) + (now ? 'Quitar de favoritos' : 'Guardar en favoritos');
-      });
-      body.append(favBtn);
-
-      return body;
-    });
+      const file=values.get('upload'); if(file instanceof File&&file.size){const [uploaded]=await db.uploadGalleryPhotos([file]);if(targetType==='world')record.coverUrl=uploaded;else if(['character','place'].includes(targetType))record.imageUrl=uploaded;else record.coverUrl=uploaded;}
+      const next=normalizeOsitosWorld(world);
+      if(targetType==='world')next.world=record;else {const key=TYPES[targetType][0],at=next[key].findIndex(row=>row.id===record.id);if(at<0)next[key].push(record);else next[key][at]=record;}
+      submit.disabled=true; feedback.textContent='Guardando…'; await db.saveOsitosWorld(next,snapshot); world=next; snapshot=await db.getOsitosWorldSnapshot(); toast('Cambios guardados'); go({screen:targetType==='world'?'studio':'studio-edit',editId:record.id||''});
+    } catch(err) { feedback.textContent=err?.message||'No se pudieron guardar los cambios.'; submit.disabled=false; }
   }
 
-  function openIntroVideo() {
-    openSheet('Ositos World', () => {
-      const body = h('div', { class: 'os-sheet' });
-      const slot = h('div', { class: 'os-sheet__video' });
-      const player = buildVideoPlayer({ src: INTRO_VIDEO_URL, poster: '', autoplay: true, loop: false });
-      slot.appendChild(player.wrap);
-      body.append(slot, h('p', { class: 'os-sheet__caption' }, 'Bienvenida a Ositos World'));
-      return body;
-    });
+  function bind() {
+    page.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>setTab(button.dataset.tab)));
+    page.querySelector('[data-studio]')?.addEventListener('click',enterStudio);
+    page.querySelectorAll('[data-jump]').forEach(button=>button.addEventListener('click',()=>setTab(button.dataset.jump)));
+    page.querySelectorAll('[data-character]').forEach(button=>button.addEventListener('click',()=>go({screen:'character',selected:button.dataset.character})));
+    page.querySelectorAll('[data-story]').forEach(button=>button.addEventListener('click',()=>go({screen:'story',storyId:button.dataset.story})));
+    page.querySelectorAll('[data-favorite]').forEach(button=>button.addEventListener('click',event=>{event.stopPropagation();const id=button.dataset.favorite;favorites.has(id)?favorites.delete(id):favorites.add(id);try{localStorage.setItem(favKey(),JSON.stringify([...favorites]));}catch{}render();}));
+    page.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('click',()=>{onlyFav=button.dataset.filter==='favorites';render();}));
+    page.querySelector('#owSearch')?.addEventListener('input',event=>{query=event.target.value;const at=event.target.selectionStart;render();const input=page.querySelector('#owSearch');input?.focus();input?.setSelectionRange(at,at);});
+    page.querySelectorAll('[data-read]').forEach(button=>button.addEventListener('click',()=>startReader(button.dataset.read,button.dataset.chapter===undefined?undefined:Number(button.dataset.chapter))));
+    page.querySelector('[data-resume]')?.addEventListener('click',event=>startReader(event.currentTarget.dataset.resume));
+    page.querySelectorAll('[data-step]').forEach(button=>button.addEventListener('click',()=>{const next=Math.max(0,Math.min(currentStory().chapters.length-1,chapterIndex+Number(button.dataset.step)));const current=currentStory(),chapter=current.chapters[next];progress={...progress,[current.id]:{chapterId:chapter.id,chapterIndex:next,updatedAt:Date.now()}};db.saveOsitosWorldProgress(progress).catch(()=>{});go({screen:'reader',storyId,chapterIndex:next});}));
+    page.querySelectorAll('[data-back-screen]').forEach(button=>button.addEventListener('click',()=>router.back('/ositos')));
+    page.querySelectorAll('[data-back]').forEach(button=>button.addEventListener('click',()=>router.back('/rincon')));
+    page.querySelector('[data-video]')?.addEventListener('click',()=>{const dialog=document.createElement('dialog');dialog.className='ow-video-dialog';dialog.innerHTML=`<button aria-label="Cerrar">${icon('x',19)}</button>`;dialog.append(buildVideoPlayer({src:safe(world.world.introVideoUrl),autoplay:true,loop:false}).wrap);page.append(dialog);dialog.querySelector('button').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();});
+    page.querySelectorAll('[data-new]').forEach(button=>button.addEventListener('click',async()=>{if(!userStore.isAdmin)return;if(!snapshot)snapshot=await db.getOsitosWorldSnapshot();go({screen:'studio-edit',type:button.dataset.new,editId:''});}));
+    page.querySelectorAll('[data-manage]').forEach(button=>button.addEventListener('click',()=>go({screen:'studio-list',type:button.dataset.manage})));
+    page.querySelector('[data-world]')?.addEventListener('click',async()=>{if(!snapshot)snapshot=await db.getOsitosWorldSnapshot();go({screen:'studio-edit',type:'world',editId:''});});
+    page.querySelector('[data-archive]')?.addEventListener('click',openArchive);
+    page.querySelectorAll('[data-edit]').forEach(button=>button.addEventListener('click',()=>go({screen:'studio-edit',editId:button.dataset.edit})));
+    page.querySelector('[data-retry]')?.addEventListener('click',load);
+    page.querySelector('#owEditor')?.addEventListener('input',event=>{event.currentTarget.dataset.dirty='true';});
+    page.querySelector('#owEditor')?.addEventListener('submit',event=>{event.preventDefault();saveEditor(event.currentTarget,event.submitter?.dataset.status||'draft');});
+    page.querySelector('[data-archive-record]')?.addEventListener('click',async event=>{if(!userStore.isAdmin||!snapshot)return;const next=normalizeOsitosWorld(world),key=TYPES[type][0],record=next[key].find(row=>row.id===editId);if(!record)return;record.status='archived';event.currentTarget.disabled=true;try{await db.saveOsitosWorld(next,snapshot);world=next;snapshot=await db.getOsitosWorldSnapshot();toast('Contenido archivado');render();}catch(err){event.currentTarget.disabled=false;toast(err?.message||'No se pudo archivar.');}});
   }
 
-  /* ==========================================
-     PINTADO
-     ========================================== */
-  function renderHead() {
-    const n = favorites.size;
-    return `
-      ${renderPageHeader({
-        title: 'OsitosWorld',
-        subtitle: `${CHARACTERS.length} personajes · ${n} ${n === 1 ? 'favorito' : 'favoritos'}`,
-        actions: `
-          <button type="button" class="icon-btn" id="osSearchBtn" aria-label="Buscar" title="Buscar">${icon('search', 19)}</button>
-          <button type="button" class="icon-btn" id="osIntroBtn" aria-label="Ver vídeo de introducción" title="Vídeo de introducción">${icon('video', 19)}</button>
-        `,
-      })}
-
-      <div class="chips os-chips" role="tablist" aria-label="Secciones de OsitosWorld">
-        ${SECTIONS.map(s => `
-          <button type="button" id="osTab-${s.id}" class="chip os-chip${activeSection === s.id ? ' is-active' : ''}" data-section="${s.id}" role="tab" aria-controls="osContent" aria-selected="${activeSection === s.id}" tabindex="${activeSection === s.id ? '0' : '-1'}">
-            ${icon(s.icon, 15)} ${s.label}${s.id === 'favoritos' ? ` <span class="os-chip__count">${n}</span>` : ''}
-          </button>
-        `).join('')}
-      </div>
-
-      <div class="os-searchbar" id="osSearchbar" hidden>
-        <span class="os-searchbar__ic">${icon('search', 17)}</span>
-        <input type="search" class="input" id="osSearchInput" placeholder="Buscar personajes..."
-          value="${escapeHtml(searchQuery)}" aria-label="Buscar personajes">
-        <button type="button" class="icon-btn" id="osSearchClose" aria-label="Cerrar búsqueda">${icon('x', 17)}</button>
-      </div>
-    `;
-  }
-
-  function currentView() {
-    const q = searchQuery.trim();
-    if (q) return renderPersonajes();
-    switch (activeSection) {
-      case 'biblioteca': return renderBiblioteca();
-      case 'personajes': return renderPersonajes();
-      case 'favoritos': return renderFavoritos();
-      default: return renderInicio();
-    }
-  }
-
-  function paintAll() {
-    const prevBar = page.querySelector('#osSearchbar');
-    const wasSearchOpen = !!prevBar && !prevBar.hidden; // primer render: cerrada
-    page.innerHTML = renderHead() + `<section id="osContent" role="tabpanel" aria-labelledby="osTab-${activeSection}" tabindex="0" aria-live="polite">${currentView()}</section>`;
-
-    // Navegación por chips
-    const sectionTabs = [...page.querySelectorAll('.os-chip')];
-    sectionTabs.forEach((chip, index) => {
-      chip.addEventListener('click', () => {
-        activeSection = chip.dataset.section;
-        searchQuery = '';
-        paintAll();
-        if (activeSection === 'favoritos' || activeSection === 'personajes') {
-          page.querySelector('#osContent')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-      chip.addEventListener('keydown', e => {
-        let nextIndex = index;
-        if (e.key === 'ArrowRight') nextIndex = (index + 1) % sectionTabs.length;
-        else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + sectionTabs.length) % sectionTabs.length;
-        else if (e.key === 'Home') nextIndex = 0;
-        else if (e.key === 'End') nextIndex = sectionTabs.length - 1;
-        else return;
-
-        e.preventDefault();
-        activeSection = sectionTabs[nextIndex].dataset.section;
-        searchQuery = '';
-        paintAll();
-        page.querySelector(`.os-chip[data-section="${activeSection}"]`)?.focus();
-      });
-    });
-
-    // Buscador
-    const searchBtn = page.querySelector('#osSearchBtn');
-    const searchbar = page.querySelector('#osSearchbar');
-    const searchInput = page.querySelector('#osSearchInput');
-    if (searchBtn && searchbar) {
-      searchBtn.addEventListener('click', () => {
-        searchbar.hidden = !searchbar.hidden;
-        if (!searchbar.hidden) searchInput.focus();
-      });
-      page.querySelector('#osSearchClose').addEventListener('click', () => {
-        searchbar.hidden = true;
-        searchInput.value = '';
-        searchQuery = '';
-        paintAll();
-      });
-      let t;
-      searchInput.addEventListener('input', e => {
-        clearTimeout(t);
-        t = setTimeout(() => {
-          searchQuery = e.target.value;
-          const host = page.querySelector('#osContent');
-          if (host) host.innerHTML = currentView();
-          bindContent();
-        }, 180);
-      });
-      if (wasSearchOpen) { searchbar.hidden = false; if (searchQuery) searchInput.focus(); }
-    }
-
-    // Acciones de cabecera
-    page.querySelector('#osIntroBtn')?.addEventListener('click', openIntroVideo);
-
-    bindContent();
-  }
-
-  function bindContent() {
-    const host = page.querySelector('#osContent');
-    if (!host) return;
-
-    host.querySelectorAll('[data-go]').forEach(btn =>
-      btn.addEventListener('click', () => { activeSection = btn.dataset.go; paintAll(); }));
-
-    host.querySelectorAll('[data-intro]').forEach(btn =>
-      btn.addEventListener('click', openIntroVideo));
-
-    host.querySelectorAll('[data-char-id]').forEach(card => {
-      card.addEventListener('click', e => {
-        if (e.target.closest('.os-fav')) return;
-        const c = CHARACTERS.find(x => x.id === card.dataset.charId);
-        if (c) openCharacter(c);
-      });
-    });
-
-    host.querySelectorAll('[data-fav-id]').forEach(btn => {
-      btn.addEventListener('click', e => {
-        e.stopPropagation();
-        const c = CHARACTERS.find(x => x.id === btn.dataset.favId);
-        if (c) toggleFav(c.id, c.name);
-      });
-    });
-  }
-
-  /* ==========================================
-     ARRANQUE
-     ========================================== */
-  page.cleanup = () => {
-    closeSheets();
+  const onPopState=event=>{const form=page.querySelector('#owEditor');if(form?.dataset.dirty==='true'){if(!window.confirm('Hay cambios sin guardar. ¿Quieres salir sin guardarlos?')){history.forward();return;}form.dataset.dirty='false';}const previous=event.state?.__ositosView;if(previous){({screen,tab,selected,storyId,chapterIndex,type,editId}=previous);render();}};
+  const guardUnsaved=event=>{
+    const form=page.querySelector('#owEditor'); if(form?.dataset.dirty!=='true')return;
+    const target=event.target.closest?.('button,a'); if(!target||target.closest('#owEditor'))return;
+    if(window.confirm('Hay cambios sin guardar. ¿Quieres salir sin guardarlos?'))form.dataset.dirty='false';
+    else { event.preventDefault(); event.stopImmediatePropagation(); }
   };
-
-  paintAll();
-
+  const beforeUnload=event=>{if(page.querySelector('#owEditor')?.dataset.dirty==='true'){event.preventDefault();event.returnValue='';}};
+  document.addEventListener('click',guardUnsaved,true);
+  window.addEventListener('beforeunload',beforeUnload);
+  window.addEventListener('popstate',onPopState);
+  page.cleanup=()=>{alive=false;document.removeEventListener('click',guardUnsaved,true);window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('popstate',onPopState);};
+  history.replaceState({...history.state,__ositosView:{screen,tab,selected,storyId,chapterIndex,type,editId}},'');
+  page.innerHTML=`${tabs()}<div class="ow-content"><div class="ow-loading" role="status">Cargando OsitosWorld…</div></div>`;
+  load();
   return page;
 }
