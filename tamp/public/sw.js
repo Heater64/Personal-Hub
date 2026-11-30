@@ -336,7 +336,9 @@ self.addEventListener('push', event => {
         options.requireInteraction = false;
       }
     }
-    return self.registration.showNotification(title, options);
+    const state = await idbGet('reminder');
+    await self.registration.showNotification(title, options);
+    await recordNotificationInHistory(payload, state?.userId || null);
   })().then(() => ackDelivery(payload.delivery)));
 });
 
@@ -402,6 +404,7 @@ function urlBase64ToUint8Array(base64String) {
 // ─── PERIODIC BACKGROUND SYNC (fallback legacy) ─
 const NOTIF_DB = 'ph-notifications';
 const NOTIF_STORE = 'state';
+const NOTIFICATION_HISTORY_KEY = 'history';
 
 // Día y hora en ESPAÑA (península, Europe/Madrid): el cambio de día es a las
 // 00:00 españolas y la notificación de ánimo entra a las 8:00 españolas.
@@ -445,6 +448,22 @@ function idbPut(key, value) {
   });
 }
 
+async function recordNotificationInHistory(payload, userId) {
+  if (!payload?.title) return;
+  const history = (await idbGet(NOTIFICATION_HISTORY_KEY)) || [];
+  const entry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    userId: userId || null,
+    title: String(payload.title).slice(0, 120),
+    body: String(payload.body || '').slice(0, 500),
+    url: notificationRoute(payload.url || payload.data?.url || '/'),
+    tag: String(payload.tag || '').slice(0, 80),
+    createdAt: Date.now(),
+    read: false,
+  };
+  await idbPut(NOTIFICATION_HISTORY_KEY, [entry, ...history].slice(0, 120));
+}
+
 self.addEventListener('periodicsync', event => {
   if (event.tag === 'daily-welcome') {
     event.waitUntil(handleDailyWelcome());
@@ -483,6 +502,13 @@ async function handleDailyWelcome() {
     requireInteraction: false,
     data: { url: '/' }
   });
+
+  await recordNotificationInHistory({
+    title: '¡Buenos días! ☀️',
+    body: 'Es hora de tu check-in diario de estado de ánimo.',
+    tag: 'daily-welcome',
+    url: '/',
+  }, state.userId);
 
   await idbPut('reminder', { ...state, lastShown: today });
 }

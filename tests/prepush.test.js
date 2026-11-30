@@ -2827,3 +2827,19 @@ test('el resumen distingue carga, ausencia real y error al leer el ánimo de par
   assert.equal(partnerMoodCaption('error', false), 'No disponible');
   assert.equal(partnerMoodCaption('error', true), 'No se pudo actualizar');
 });
+
+test('Inicio ofrece un centro de notificaciones con historial por cuenta', async () => {
+  const home = await readFile(hub('src', 'pages', 'Home.js'), 'utf8');
+  const service = await readFile(hub('src', 'services', 'notifications.service.js'), 'utf8');
+  const sw = await readFile(hub('public', 'sw.js'), 'utf8');
+  const css = await readFile(hub('src', 'styles', 'home.css'), 'utf8');
+
+  assert.match(home, /data-open-notifications/);
+  assert.match(home, /openNotificationCenter/);
+  assert.match(home, /Borrar historial/);
+  assert.match(service, /export async function listNotificationHistory/);
+  assert.match(service, /item\.userId === userId/);
+  assert.match(service, /recordNotification\(\{ title, body, url, tag/);
+  assert.match(sw, /recordNotificationInHistory/);
+  assert.match(css, /\.home-notification-item/);
+});

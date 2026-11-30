@@ -30,6 +30,7 @@ const OPENWHEN_ANNOUNCED_KEY = 'openwhen.announced';
 const OPENWHEN_UPDATES_KEY = 'openwhen.announced-updates';
 const DB_NAME = 'ph-notifications';
 const DB_STORE = 'state';
+const NOTIFICATION_HISTORY_KEY = 'history';
 
 // ==========================================
 // AJUSTES DE NOTIFICACIONES (estilo habitos-web)
@@ -246,6 +247,68 @@ async function setState(state) {
   } catch {
     /* no-op */
   }
+}
+
+async function getNotificationHistoryState() {
+  try {
+    const db = await openDb();
+    return await new Promise(resolve => {
+      const get = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(NOTIFICATION_HISTORY_KEY);
+      get.onsuccess = () => resolve(Array.isArray(get.result) ? get.result : []);
+      get.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function setNotificationHistoryState(history) {
+  try {
+    const db = await openDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(history, NOTIFICATION_HISTORY_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    /* El historial no debe bloquear la aplicación. */
+  }
+}
+
+export async function recordNotification({ title, body = '', url = '/', tag = '', createdAt = Date.now(), userId = getUserId() } = {}) {
+  if (!title) return;
+  const history = await getNotificationHistoryState();
+  const entry = {
+    id: `${createdAt}-${Math.random().toString(36).slice(2, 8)}`,
+    userId: userId || null,
+    title: String(title).slice(0, 120),
+    body: String(body).slice(0, 500),
+    url: normalizeNotificationRoute(url, window.location.origin),
+    tag: String(tag || '').slice(0, 80),
+    createdAt,
+    read: false,
+  };
+  const next = [entry, ...history].slice(0, 120);
+  await setNotificationHistoryState(next);
+}
+
+export async function listNotificationHistory(limit = 40) {
+  const userId = getUserId();
+  const history = await getNotificationHistoryState();
+  return history.filter(item => item.userId === userId).slice(0, limit);
+}
+
+export async function markNotificationsRead() {
+  const userId = getUserId();
+  const history = await getNotificationHistoryState();
+  await setNotificationHistoryState(history.map(item => item.userId === userId ? { ...item, read: true } : item));
+}
+
+export async function clearNotificationHistory() {
+  const userId = getUserId();
+  const history = await getNotificationHistoryState();
+  await setNotificationHistoryState(history.filter(item => item.userId !== userId));
 }
 
 // ==========================================
@@ -516,6 +579,7 @@ export async function showDailyNotification(title, body, url = '/', opts = {}) {
       vibrate: [200, 100, 200],
       data: { url: normalizeNotificationRoute(url, window.location.origin) }
     });
+    await recordNotification({ title, body, url, tag: opts.tag || SYNC_TAG });
     return true;
   } catch (err) {
     console.warn('[notif] showDailyNotification error:', err?.message);

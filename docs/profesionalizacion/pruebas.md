@@ -651,6 +651,12 @@ La tarjeta del día seleccionado en el calendario ahora separa visualmente la ca
 
 Prueba específica 118/118, suite completa 594/594 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
 
+### A-121 — Centro de notificaciones en Inicio — 2026-11-30
+
+Se sustituyó el acceso de Ajustes de la cabecera de Inicio por un botón de Notificaciones. El centro muestra los avisos guardados en este dispositivo, los filtra por cuenta, permite marcar la bandeja como leída y borrar el historial local. El service worker también conserva los avisos push recibidos con la aplicación cerrada.
+
+Prueba específica 120/120, suite completa 596/596 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
 ### A-116 — Tarjeta de ciclo actual — 2026-11-30
 
 La tarjeta «Tu ciclo actual» ahora separa con más claridad el estado y su badge, el día del ciclo, la explicación de fase, la próxima menstruación y la información estimada. Usa paneles internos, mejor contraste y una composición adaptable para anchos pequeños.

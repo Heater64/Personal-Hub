@@ -38,7 +38,7 @@ import {
   previewSpecialEventSheet,
   replaySpecialEventSheet,
 } from '../components/SpecialEventSheet.js';
-import { icon } from '../components/ui.js';
+import { icon, openSheet } from '../components/ui.js';
 import { moodStore } from '../stores/mood.store.js';
 import { userStore } from '../stores/user.store.js';
 import { db } from '../services/db.service.js';
@@ -72,10 +72,45 @@ import {
 } from '../services/widgets.service.js';
 import { isNative } from '../services/native.service.js';
 import { mediaUrl } from '../services/media.service.js';
+import {
+  listNotificationHistory,
+  markNotificationsRead,
+  clearNotificationHistory,
+} from '../services/notifications.service.js';
 
 /** Guarda un widget en segundo plano: si falla, queda el aviso y el Inicio sigue. */
 function trackWidgetSave(promise) {
   promise.catch(error => console.warn('[widgets] no se pudo guardar', error));
+}
+
+function notificationDate(timestamp) {
+  try {
+    return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp));
+  } catch {
+    return '';
+  }
+}
+
+function openNotificationCenter() {
+  openSheet('Notificaciones', sheet => {
+    const wrap = document.createElement('div');
+    wrap.className = 'home-notification-center';
+    wrap.innerHTML = '<div class="home-notification-center__loading">Cargando tus avisos…</div>';
+    const render = items => {
+      wrap.innerHTML = items.length
+        ? `<div class="home-notification-center__intro"><span>Guardadas en este dispositivo</span><button type="button" class="home-notification-center__clear">Borrar historial</button></div><ul class="home-notification-list">${items.map(item => `<li class="home-notification-item${item.read ? '' : ' is-unread'}"><span class="home-notification-item__icon" aria-hidden="true">${icon('bell', 17)}</span><div><b>${escapeHtml(item.title)}</b><p>${escapeHtml(item.body)}</p><time datetime="${escapeHtml(new Date(item.createdAt).toISOString())}">${escapeHtml(notificationDate(item.createdAt))}</time></div></li>`).join('')}</ul>`
+        : '<div class="home-notification-empty"><span aria-hidden="true">🔔</span><b>Aún no hay notificaciones</b><p>Aquí aparecerán los avisos que lleguen a este dispositivo.</p></div>';
+      wrap.querySelector('.home-notification-center__clear')?.addEventListener('click', async () => {
+        await clearNotificationHistory();
+        render([]);
+      });
+    };
+    listNotificationHistory().then(async items => {
+      render(items);
+      await markNotificationsRead();
+    }).catch(() => render([]));
+    sheet.appendChild(wrap);
+  });
 }
 
 // ==========================================
@@ -984,7 +1019,6 @@ export function HomePage(router) {
     ? `<img src="${escapeHtml(me.avatar)}" alt="">`
     : `<span aria-hidden="true">${escapeHtml(meInitial || '♥')}</span>`;
   // Ambos usuarios comparten Inicio y acceden a sus ajustes desde Perfil.
-  const gearRoute = '/perfil';
 
   page.innerHTML = `
     <h1 class="sr-only">Inicio</h1>
@@ -999,7 +1033,7 @@ export function HomePage(router) {
           <span class="home-topbar__face home-topbar__face--me" id="homeTopMe">${meFace}</span>
           <span class="home-topbar__face home-topbar__face--them" id="homeTopThem"><span aria-hidden="true">♥</span></span>
         </button>
-        <button class="home-topbar__gear" type="button" data-route="${gearRoute}" aria-label="Ajustes">${icon('gear', 19)}</button>
+        <button class="home-topbar__notifications" type="button" aria-label="Abrir notificaciones" data-open-notifications>${icon('bell', 20)}<span class="home-topbar__notifications-dot" aria-hidden="true" hidden></span></button>
       </div>
     </header>
 
@@ -1048,6 +1082,11 @@ export function HomePage(router) {
     ${widgetsCardHTML()}
     </div>
   `;
+
+  void listNotificationHistory().then(items => {
+    const dot = page.querySelector('.home-topbar__notifications-dot');
+    if (dot) dot.hidden = !items.some(item => !item.read);
+  }).catch(() => {});
 
   // Datos de los widgets: se guardan cada vez que cambian las caras o la
   // distancia, porque el widget no puede calcularlos por su cuenta.
@@ -1258,6 +1297,11 @@ export function HomePage(router) {
 
   // Navegación delegada: cualquier [data-route] navega (también lo insertado después)
   page.addEventListener('click', event => {
+    const notifications = event.target.closest('[data-open-notifications]');
+    if (notifications && page.contains(notifications)) {
+      openNotificationCenter();
+      return;
+    }
     const special = event.target.closest('[data-special-event]');
     if (special && page.contains(special)) {
       replaySpecialEventSheet(router);
