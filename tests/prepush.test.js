@@ -2060,6 +2060,106 @@ test('la pantalla diaria lee cada dato de su dueño, sin re-derivarlo', async ()
   assert.match(home, /Estado de hoy de tu pareja/);
 });
 
+test('Inicio conserva solo los atajos pedidos y enfoca sueño o apetito en el registro', async () => {
+  const home = await readFile(hub('src', 'pages', 'Home.js'), 'utf8');
+  const menstruacion = await readFile(hub('src', 'pages', 'Menstruacion.js'), 'utf8');
+  const log = await readFile(hub('src', 'pages', 'menstruacion', 'log.js'), 'utf8');
+  const sheets = await readFile(hub('src', 'pages', 'menstruacion', 'sheets.js'), 'utf8');
+
+  assert.match(home, /data-route="\/maldia"[\s\S]*?<b>Mal día<\/b>/);
+  assert.match(home, /data-route="\/menstruacion"[\s\S]*?<b>Menstruación<\/b>/);
+  assert.match(home, /data-route="\/menstruacion\?tab=registro"[\s\S]*?<b>Sueño y apetito<\/b>/);
+  assert.match(home, /data-route="\/openwhen"[\s\S]*?<b>Open When<\/b>/);
+  assert.match(home, /data-open-widgets/);
+  assert.ok(home.lastIndexOf('${widgetsCardHTML()}') > home.indexOf('<section class="home-highlights"'), 'widgets debe quedar al final de Inicio');
+  assert.match(menstruacion, /query\?\.focus/);
+  assert.match(menstruacion, /requestedFocus === 'sleep' \|\| requestedFocus === 'appetite'/);
+  assert.match(log, /renderLogForm\(date, log, \{ focus: ctx\.ui\.focus \}\)/);
+  assert.match(log, /data-focus-target="appetite"/);
+  assert.match(sheets, /data-quick-sleep/);
+});
+
+test('Menstruación ofrece un apartado diario y no devuelve el registro a Inicio', async () => {
+  const home = await readFile(hub('src', 'pages', 'menstruacion', 'home.js'), 'utf8');
+  const page = await readFile(hub('src', 'pages', 'Menstruacion.js'), 'utf8');
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+
+  assert.doesNotMatch(home, /cyDailyCheckinTitle|data-action="focus-log"/);
+  assert.doesNotMatch(home, /function dailyCheckin/);
+  assert.match(page, /\{ id: 'registro', label: 'Hoy', icon: 'edit' \}/);
+  assert.match(css, /\.cy-daily-checkin__grid/);
+});
+
+test('El registro visual de sueño y apetito reutiliza el registro diario', async () => {
+  const sheets = await readFile(hub('src', 'pages', 'menstruacion', 'sheets.js'), 'utf8');
+  const data = await readFile(hub('src', 'data', 'cycle.data.js'), 'utf8');
+  const shared = await readFile(hub('src', 'pages', 'menstruacion', 'shared.js'), 'utf8');
+  const log = await readFile(hub('src', 'pages', 'menstruacion', 'log.js'), 'utf8');
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+
+  assert.match(data, /export const SLEEP_CHECKINS = \[/);
+  assert.match(data, /export const APPETITE_OPTIONS = \[/);
+  assert.match(data, /export const APPETITE_CATEGORIES = \[/);
+  assert.doesNotMatch(data, /label: 'Pizza'/);
+  assert.doesNotMatch(data, /label: 'Helado'/);
+  for (const label of [
+    'Hamburguesa del Mercadona', 'kebab', 'patatas fritas', 'zumo de naranja', 'kéfir', 'cruasán',
+    'salsa con macarrones', 'bocadillo con chorizo', 'El chocolate que sabe a azul', 'un café del mercadona',
+    'papitas', 'yatecomo', 'Buldak', 'carne', 'pelmeni', 'frutas', 'verduras', 'bayas', 'chuches',
+    'algo dulce', 'algo salado', 'algo picante', 'algo ácido', 'algo rico', 'mi amigo', 'La fideua',
+  ]) assert.match(data, new RegExp(`label: '${label.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}'`));
+  assert.match(sheets, /data-quick-sleep/);
+  assert.match(sheets, /data-quick-appetite/);
+  assert.match(sheets, /appetites = \[\.\.\.form\.querySelectorAll/);
+  assert.match(sheets, /selected\.includes\(item\.id\)/);
+  assert.match(sheets, /cy-quick-panel--sleep/);
+  assert.match(sheets, /cy-quick-panel--appetite/);
+  assert.match(sheets, /cy-appetite-groups/);
+  assert.match(sheets, /data-appetite-custom-choice/);
+  assert.match(sheets, /name="log_id"/);
+  assert.doesNotMatch(sheets, /cy-field--sleep-standard/);
+  assert.match(sheets, /type="hidden" name="sleep_quality"/);
+  assert.doesNotMatch(sheets, /<h3 id="cyQuickCheckinTitle">Lo de hoy<\/h3>/);
+  assert.match(sheets, /aria-label="Registro de hoy"/);
+  assert.match(sheets, /data-appetite-custom/);
+  assert.match(sheets, /sleep_quality: form\.querySelector/);
+  assert.match(sheets, /apetito-/);
+  assert.match(shared, /APPETITE_OPTIONS/);
+  assert.match(log, /data-new-log/);
+  assert.match(css, /\.cy-quick-checkin/);
+  assert.match(css, /\.cy-quick-checkin__panels \{[^}]*grid-template-columns:1fr/);
+  assert.match(css, /\.cy-log-metric/);
+});
+
+test('Energía se presenta como una barra visual de tres niveles', async () => {
+  const sheets = await readFile(hub('src', 'pages', 'menstruacion', 'sheets.js'), 'utf8');
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+
+  assert.match(sheets, /cy-energy-field/);
+  assert.match(sheets, /cy-energy-level__icon/);
+  assert.match(css, /\.cy-energy-field \.cy-pills/);
+  assert.match(css, /\.cy-energy-level__icon/);
+});
+
+test('Flujo y síntomas usan la misma redondez que las tarjetas de comida', async () => {
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+  assert.match(css, /\.menstruacion-page \.cy-flow-option,\.menstruacion-page \.cy-symptom-option \{ border-radius:var\(--r-md,16px\); \}/);
+});
+
+test('El día seleccionado tiene una jerarquía visual legible', async () => {
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+  assert.match(css, /\.cy-selected-day__record \{ display:grid; gap:12px; margin-top:16px/);
+  assert.match(css, /\.cy-selected-day__record dl > div \{ display:grid; grid-template-columns:minmax\(74px,86px\)/);
+  assert.match(css, /\.cy-selected-day > \.cy-actions \{ margin-top:16px/);
+});
+
+test('La tarjeta de ciclo actual separa estado, progreso y próxima fecha', async () => {
+  const css = await readFile(hub('src', 'styles', 'menstruacion-refine.css'), 'utf8');
+  assert.match(css, /\.cy-cycle-overview__head \{ display:flex; align-items:flex-start/);
+  assert.match(css, /\.cy-cycle-overview__copy \{ width:min\(100%,34ch\)/);
+  assert.match(css, /\.cy-cycle-next \{ display:grid; grid-template-columns:minmax\(0,1fr\) auto/);
+});
+
 test('el catálogo de regalos no consulta Supabase solo por importarse', async () => {
   const gifts = await readFile(hub('src', 'services', 'gifts.service.js'), 'utf8');
   assert.doesNotMatch(gifts, /\nloadGiftsCatalog\(\);\s*\n/, 'la carga debe iniciarse desde una pantalla que la necesita');

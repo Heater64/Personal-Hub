@@ -13,7 +13,9 @@ import {
   SYMPTOMS,
   FLOW_LEVELS,
   ENERGY_LEVELS,
-  SLEEP_LABELS,
+  SLEEP_CHECKINS,
+  APPETITE_CATEGORIES,
+  APPETITE_OPTIONS,
   symptomLabel,
   flowLabel,
   energyLabel,
@@ -23,8 +25,8 @@ import { cycleDayFor } from '../../utils/cycleMath.js';
 import * as cycleService from '../../services/cycle.service.js';
 import { buildDayIndex, fmtDay, fmtLong, badge } from './shared.js';
 
-function findLog(ctx, date) {
-  return (ctx.data?.logs || []).find(log => log.log_date === date) || null;
+function findLog(ctx, date, id = null) {
+  return (ctx.data?.logs || []).find(log => id ? log.id === id : log.log_date === date) || null;
 }
 
 /* ==========================================
@@ -56,16 +58,61 @@ function rememberSymptom(text) {
    ========================================== */
 
 function singlePill(group, id, label, active) {
-  return `<button type="button" class="cy-pill${active ? ' is-active' : ''}" data-single="${group}" data-value="${escapeHtml(id)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
+  const energyIcon = { low: '🪫', normal: '🔋', high: '⚡' }[id];
+  const content = group === 'energy'
+    ? `<span class="cy-energy-level__icon" aria-hidden="true">${energyIcon || '•'}</span><span>${escapeHtml(label)}</span>`
+    : escapeHtml(label);
+  return `<button type="button" class="cy-pill${active ? ' is-active' : ''}" data-single="${group}" data-value="${escapeHtml(id)}" aria-pressed="${active ? 'true' : 'false'}">${content}</button>`;
 }
 
-export function renderLogForm(date, log = null) {
+function appetiteSelection(symptoms) {
+  return [...symptoms].filter(id => id.startsWith('apetito-'));
+}
+
+function renderQuickCheckin(focus, symptoms, sleep) {
+  const selected = appetiteSelection(symptoms);
+  const custom = selected
+    .filter(id => id.startsWith('apetito-custom:'))
+    .map(id => id.slice(15));
+  const appetiteGroups = APPETITE_CATEGORIES.map(category => {
+    const options = APPETITE_OPTIONS.filter(item => item.category === category.id);
+    return `<section class="cy-appetite-group" aria-labelledby="cyAppetiteGroup-${category.id}"><h5 id="cyAppetiteGroup-${category.id}"><span aria-hidden="true">${category.emoji}</span>${category.label}</h5><div class="cy-appetite-group__choices">${options.map(item => `<button type="button" class="cy-quick-choice${selected.includes(item.id) ? ' is-active' : ''}" data-quick-appetite data-value="${item.id}" aria-pressed="${selected.includes(item.id)}"><span class="cy-quick-choice__emoji" aria-hidden="true">${item.emoji}</span><span>${escapeHtml(item.label)}</span></button>`).join('')}</div></section>`;
+  }).join('');
+  return `
+    <section class="cy-quick-checkin" aria-label="Registro de hoy">
+      <div class="cy-quick-checkin__intro"><span class="cy-quick-checkin__eyebrow">Registro de hoy</span><p>Elige cómo has dormido y qué te apetece.</p></div>
+      <div class="cy-quick-checkin__panels">
+        <div class="cy-quick-panel cy-quick-panel--sleep">
+          <h4>¿Cómo has dormido?</h4>
+          <p>Elige un emoji para tu noche.</p>
+          <div class="cy-quick-checkin__choices" role="group" aria-label="Calidad del sueño">
+            ${SLEEP_CHECKINS.map(item => `<button type="button" class="cy-quick-choice${String(sleep) === item.id ? ' is-active' : ''}" data-quick-sleep data-value="${item.id}" aria-pressed="${String(sleep) === item.id}"><span class="cy-quick-choice__emoji" aria-hidden="true">${item.emoji}</span><span>${escapeHtml(item.label)}</span></button>`).join('')}
+          </div>
+        </div>
+        <div class="cy-quick-panel cy-quick-panel--appetite">
+          <h4>¿Qué te apetece?</h4>
+          <p>Marca una idea o escribe la tuya.</p>
+          <div class="cy-appetite-groups" role="group" aria-label="Ideas de comida">
+            ${appetiteGroups}
+            <div class="cy-appetite-custom-choice" data-appetite-custom-choice>${custom.map(text => `<button type="button" class="cy-quick-choice is-active" data-quick-appetite data-value="apetito-custom:${escapeHtml(text)}" aria-pressed="true"><span class="cy-quick-choice__emoji" aria-hidden="true">🍽️</span><span>${escapeHtml(text)}</span></button>`).join('')}</div>
+          </div>
+          <div class="cy-quick-checkin__custom"><label for="cyAppetiteCustom">Otra cosa</label><div><input id="cyAppetiteCustom" class="cy-input" type="text" maxlength="40" value="" placeholder="Escribe qué te apetece…" data-appetite-custom><button type="button" class="cy-custom__add" data-appetite-add>Añadir</button></div></div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+export function renderLogForm(date, log = null, { focus = '' } = {}) {
   const symptoms = new Set(log?.symptoms || []);
   const sleep = log?.sleep_quality ?? '';
 
   return `
     <form class="cy-form" novalidate data-log-form>
       <input type="hidden" name="log_date" value="${escapeHtml(date)}">
+      <input type="hidden" name="log_id" value="${escapeHtml(log?.id || '')}">
+
+      ${renderQuickCheckin(focus, symptoms, sleep)}
 
       <fieldset class="cy-field">
         <legend>Flujo menstrual</legend>
@@ -78,7 +125,7 @@ export function renderLogForm(date, log = null) {
       <fieldset class="cy-field">
         <legend>Síntomas</legend>
         <div class="cy-pills" role="group" aria-label="Síntomas" data-symptoms-pills>
-          ${SYMPTOMS.map(item => `<button type="button" class="cy-pill cy-symptom-option${symptoms.has(item.id) ? ' is-active' : ''}" data-multi="symptoms" data-value="${item.id}" aria-pressed="${symptoms.has(item.id)}"><span class="cy-symptom-option__icon" aria-hidden="true">${item.emoji || '✳️'}</span><span>${escapeHtml(item.label)}</span></button>`).join('')}
+          ${SYMPTOMS.map(item => `<button type="button" class="cy-pill cy-symptom-option${symptoms.has(item.id) ? ' is-active' : ''}" data-multi="symptoms" data-value="${item.id}"${focus === 'appetite' && item.id === 'apetito' ? ' data-focus-target="appetite"' : ''} aria-pressed="${symptoms.has(item.id)}"><span class="cy-symptom-option__icon" aria-hidden="true">${item.emoji || '✳️'}</span><span>${escapeHtml(item.label)}</span></button>`).join('')}
           ${customSymptoms()
             .map(text =>
               `<button type="button" class="cy-pill cy-symptom-option${symptoms.has(`custom:${text}`) ? ' is-active' : ''}" data-multi="symptoms" data-value="${escapeHtml(`custom:${text}`)}" aria-pressed="${symptoms.has(`custom:${text}`)}"><span class="cy-symptom-option__icon" aria-hidden="true">✳️</span><span>${escapeHtml(text)}</span></button>`
@@ -93,30 +140,19 @@ export function renderLogForm(date, log = null) {
       </fieldset>
 
       <div class="cy-form-grid">
-        <fieldset class="cy-field">
+        <fieldset class="cy-field cy-energy-field">
           <legend>Energía</legend>
           <div class="cy-pills" role="group" aria-label="Energía">
             ${ENERGY_LEVELS.map(level => singlePill('energy', level.id, level.label, log?.energy === level.id)).join('')}
           </div>
         </fieldset>
 
-        <label class="cy-field">
-          <span>Calidad del sueño</span>
-          <select class="cy-select" name="sleep_quality">
-            <option value="">Sin registrar</option>
-            ${Object.entries(SLEEP_LABELS)
-              .map(
-                ([value, label]) =>
-                  `<option value="${value}"${String(sleep) === value ? ' selected' : ''}>${label}</option>`
-              )
-              .join('')}
-          </select>
-        </label>
+        <input type="hidden" name="sleep_quality" value="${escapeHtml(sleep)}">
       </div>
 
       <label class="cy-field">
         <span>Notas</span>
-        <textarea class="cy-textarea" name="notes" rows="3" maxlength="2000" placeholder="Lo que quieras recordar de hoy…">${escapeHtml(log?.notes || '')}</textarea>
+        <textarea class="cy-textarea" name="notes" rows="3" maxlength="2000" placeholder="${focus === 'appetite' ? '¿Qué te apetece comer hoy? (opcional)' : 'Lo que quieras recordar de hoy…'}">${escapeHtml(log?.notes || '')}</textarea>
       </label>
 
       <p class="cy-hint">Puedes guardar solo lo que quieras. Nada es obligatorio.</p>
@@ -162,6 +198,63 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
     });
   };
   form.querySelectorAll('[data-multi]').forEach(bindMulti);
+
+  // Atajo visual de sueño: mantiene sincronizado el campo oculto para que
+  // el registro siga usando el mismo contrato de persistencia.
+  const sleepSelect = form.querySelector('[name="sleep_quality"]');
+  form.querySelectorAll('[data-quick-sleep]').forEach(button => {
+    button.addEventListener('click', () => {
+      markDirty();
+      form.querySelectorAll('[data-quick-sleep]').forEach(other => {
+        const active = other === button;
+        other.classList.toggle('is-active', active);
+        other.setAttribute('aria-pressed', String(active));
+      });
+      if (sleepSelect) {
+        sleepSelect.value = button.dataset.value || '';
+        sleepSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  });
+
+  // Atajo visual de apetito: permite varias ideas de comida por registro y
+  // opciones libres que se guardan como síntomas estables del mismo día.
+  const appetiteButtons = () => [...form.querySelectorAll('[data-quick-appetite]')];
+  const appetiteAdd = form.querySelector('[data-appetite-add]');
+  const appetiteInput = form.querySelector('[data-appetite-custom]');
+  const addAppetite = () => {
+    const text = (appetiteInput?.value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!text) return;
+    const value = `apetito-custom:${text}`;
+    let button = appetiteButtons().find(item => item.dataset.value === value);
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cy-quick-choice';
+      button.dataset.quickAppetite = '';
+      button.dataset.value = value;
+      button.setAttribute('aria-pressed', 'false');
+      button.innerHTML = `<span class="cy-quick-choice__emoji" aria-hidden="true">🍽️</span><span>${escapeHtml(text)}</span>`;
+      button.addEventListener('click', selectAppetite);
+      form.querySelector('[data-appetite-custom-choice]')?.append(button);
+    }
+    button.click();
+    appetiteInput.value = '';
+  };
+  const selectAppetite = button => {
+    markDirty();
+    const active = button.getAttribute('aria-pressed') === 'true';
+    button.classList.toggle('is-active', !active);
+    button.setAttribute('aria-pressed', String(!active));
+  };
+  appetiteButtons().forEach(button => button.addEventListener('click', () => selectAppetite(button)));
+  appetiteAdd?.addEventListener('click', addAppetite);
+  appetiteInput?.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addAppetite();
+    }
+  });
 
   // Síntoma escrito a mano: se crea la píldora en el momento y se recuerda.
   const customInput = form.querySelector('[data-custom-input]');
@@ -238,11 +331,18 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
     const spotting =
       form.querySelector('[data-toggle="spotting"]')?.getAttribute('aria-pressed') === 'true';
 
+    const appetites = [...form.querySelectorAll('[data-quick-appetite].is-active')].map(button => button.dataset.value);
+    const selectedSymptoms = valuesOf('symptoms');
+    if (appetites.length) {
+      if (!selectedSymptoms.includes('apetito')) selectedSymptoms.push('apetito');
+      selectedSymptoms.push(...appetites);
+    }
     const payload = {
+      id: form.querySelector('[name="log_id"]')?.value || undefined,
       log_date: date,
       flow: valueOf('flow'),
       spotting,
-      symptoms: valuesOf('symptoms'),
+      symptoms: [...new Set(selectedSymptoms)],
       // El ánimo se registra en Sentimientos; aquí se conserva lo que ya
       // hubiera apuntado antes, sin pedirlo otra vez.
       mood: findLog(ctx, date)?.mood || [],
@@ -273,6 +373,8 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
         await cycleService.saveLog(payload);
         showToast('Registro guardado', 'success');
       }
+      ctx.ui.newLog = false;
+      ctx.ui.logId = null;
       closeSheets();
       await ctx.reload();
       onSaved?.();
@@ -283,8 +385,8 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
   });
 }
 
-export function openLogSheet(ctx, date) {
-  const log = findLog(ctx, date);
+export function openLogSheet(ctx, date, logId = null) {
+  const log = findLog(ctx, date, logId);
   openSheet(`${log ? 'Editar' : 'Nuevo'} registro · ${fmtDay(date)}`, sheet => {
     const wrap = document.createElement('div');
     wrap.className = 'cy-sheet menstruacion-page';
@@ -300,7 +402,7 @@ export function openLogSheet(ctx, date) {
         confirmSheet({
           title: 'Eliminar registro',
           message: `Se borrará todo lo registrado el ${fmtLong(date)}. Esta acción no se puede deshacer.`,
-          onConfirm: () => cycleService.deleteLog(date),
+          onConfirm: () => cycleService.deleteLog(log.id || date),
         });
       });
       wrap.append(remove);
@@ -446,7 +548,7 @@ export function openDaySheet(ctx, date) {
       confirmSheet({
         title: 'Eliminar registro',
         message: `Se borrará lo registrado el ${fmtLong(date)}. Esta acción no se puede deshacer.`,
-        onConfirm: () => cycleService.deleteLog(date),
+        onConfirm: () => cycleService.deleteLog(log.id || date),
       });
     });
 

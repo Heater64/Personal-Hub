@@ -1165,11 +1165,11 @@
 }
 
 /* ==========================================
-   ATAJOS RÁPIDOS — un solo grupo con tres acciones
+   ATAJOS RÁPIDOS — un solo grupo con cuatro acciones
    ========================================== */
 .home-shortcuts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   min-height: 96px;
   gap: 0;
@@ -1230,6 +1230,12 @@
   background: var(--primary-soft);
   color: var(--primary);
 }
+.home-shortcut--combined .home-shortcut__ic--combined { position:relative; display:grid; background:var(--primary-soft); }
+.home-shortcut--combined .home-shortcut__combined-main { display:grid; place-items:center; }
+.home-shortcut--combined .home-shortcut__combined-badge { position:absolute; right:3px; bottom:3px; display:grid; place-items:center; width:19px; height:19px; border:2px solid var(--surface); border-radius:50%; background:var(--primary); color:var(--surface); }
+.home-shortcut--combined .home-shortcut__combined-main .ic { width:23px; height:23px; }
+.home-shortcut--combined .home-shortcut__combined-badge .ic { width:12px; height:12px; }
+.home-shortcut--combined .home-shortcut__body b { font-size:11.5px; line-height:1.15; }
 .home-shortcut__ic .ic { width: 24px; height: 24px; }
 
 .home-shortcut__body {

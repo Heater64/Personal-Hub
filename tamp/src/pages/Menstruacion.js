@@ -35,6 +35,7 @@ import { maybeNotify } from './menstruacion/reminders.js';
 
 const TABS = [
   { id: 'inicio', label: 'Inicio', icon: 'home' },
+  { id: 'registro', label: 'Hoy', icon: 'edit' },
   { id: 'calendario', label: 'Calendario', icon: 'calendar' },
   { id: 'historial', label: 'Historial', icon: 'archive' },
   { id: 'estadisticas', label: 'Estadísticas', icon: 'chart' },
@@ -83,6 +84,7 @@ export function MenstruacionPage(router) {
     ranges: [],
     ui: {
       tab: 'inicio',
+      focus: '',
       year,
       month: month - 1,
       statsWindow: 6,
@@ -272,10 +274,14 @@ export function MenstruacionPage(router) {
 
       if (ctx.ui.firstLoad) {
         const requested = router?.currentRoute?.query?.tab;
+        const requestedFocus = router?.currentRoute?.query?.focus;
         const ownEmpty = !(ctx.data?.periods || []).length && !(ctx.data?.logs || []).length;
         if (partnerOnly) ctx.ui.tab = 'pareja';
         else if (requested && VIEWS[requested]) ctx.ui.tab = requested;
         else if (ctx.snapshot?.shared && ownEmpty) ctx.ui.tab = 'pareja';
+        if (!partnerOnly && (requestedFocus === 'sleep' || requestedFocus === 'appetite')) {
+          ctx.ui.focus = requestedFocus;
+        }
         ctx.ui.firstLoad = false;
       }
 

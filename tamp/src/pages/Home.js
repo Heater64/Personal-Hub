@@ -60,6 +60,7 @@ import {
 import { fetchPartnerProfile } from '../services/presence.service.js';
 import { openDeviceSettings } from '../services/device.service.js';
 import { initHomePortada } from '../components/HomePortada.js';
+import { openWidgetsSheet } from '../components/WidgetsSheet.js';
 import {
   saveDaysWidget,
   saveDistanceWidget,
@@ -547,7 +548,7 @@ function tileSong(song) {
   `;
 }
 
-/** Los tres atajos van en una sola fila: icono arriba y su nombre debajo. */
+/** Los cuatro atajos van en una sola fila: icono arriba y su nombre debajo. */
 function shortcutsHTML() {
   return `
     <div class="home-shortcuts" role="group" aria-label="Accesos rápidos">
@@ -555,15 +556,31 @@ function shortcutsHTML() {
         <span class="home-shortcut__ic">${icon('heart-handshake', 19)}</span>
         <span class="home-shortcut__body"><b>Mal día</b></span>
       </button>
-      <button class="home-shortcut" type="button" data-route="/openwhen" aria-label="Open When: cartas para cuando toque">
-        <span class="home-shortcut__ic">${icon('mail', 19)}</span>
-        <span class="home-shortcut__body"><b>Open When</b></span>
-      </button>
       <button class="home-shortcut" type="button" data-route="/menstruacion" aria-label="Menstruación: tu ciclo, día a día">
         <span class="home-shortcut__ic">${icon('droplet', 19)}</span>
         <span class="home-shortcut__body"><b>Menstruación</b></span>
       </button>
+      <button class="home-shortcut home-shortcut--combined" type="button" data-route="/menstruacion?tab=registro" aria-label="Sueño y apetito: abrir el registro diario">
+        <span class="home-shortcut__ic home-shortcut__ic--combined" aria-hidden="true"><span class="home-shortcut__combined-main">${icon('moon', 20)}</span><span class="home-shortcut__combined-badge">${icon('coffee', 12)}</span></span>
+        <span class="home-shortcut__body"><b>Sueño y apetito</b></span>
+      </button>
+      <button class="home-shortcut" type="button" data-route="/openwhen" aria-label="Open When: abrir tus cartas">
+        <span class="home-shortcut__ic">${icon('mail', 19)}</span>
+        <span class="home-shortcut__body"><b>Open When</b></span>
+      </button>
     </div>
+  `;
+}
+
+function widgetsCardHTML() {
+  return `
+    <section class="home-widgets" aria-labelledby="homeWidgetsTitle">
+      <button class="home-widgets__card" type="button" data-open-widgets>
+        <span class="home-widgets__ico" aria-hidden="true">${icon('grid', 19)}</span>
+        <span class="home-widgets__text"><b id="homeWidgetsTitle">Añadir widgets</b><span>Personaliza tu pantalla de inicio con nuestros widgets.</span></span>
+        ${icon('chevron-right', 17)}
+      </button>
+    </section>
   `;
 }
 
@@ -1027,6 +1044,8 @@ export function HomePage(router) {
         ${tileSong(song)}
       </div>
     </section>
+
+    ${widgetsCardHTML()}
     </div>
   `;
 
@@ -1044,6 +1063,14 @@ export function HomePage(router) {
     km: null,
     kmAt: null,
   };
+
+  page.querySelector('[data-open-widgets]')?.addEventListener('click', () => {
+    openWidgetsSheet({
+      ...widgetAvatars,
+      next: nextSpecialDate(),
+      watch: continueFirst,
+    });
+  });
 
   // Los días se guardan nada más entrar, sin esperar a la ubicación: si el
   // permiso está denegado o no hay GPS, el contador debe verse igual (las

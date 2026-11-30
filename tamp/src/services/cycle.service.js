@@ -235,18 +235,31 @@ export async function saveLog(log = {}) {
 
   // Se mira lo que había para no avisarle de un guardado que no cambia nada:
   // abrir el día y dar a guardar sin tocar nada no debe sonar en su móvil.
-  const { data: before } = await supabase
+  let beforeQuery = supabase
     .from(TABLES.logs)
     .select('flow,spotting,symptoms,notes')
-    .eq('user_id', user_id)
-    .eq('log_date', log_date)
-    .maybeSingle();
+    .eq('user_id', user_id);
+  if (log.id) {
+    beforeQuery = beforeQuery.eq('id', log.id);
+  } else {
+    beforeQuery = beforeQuery.eq('log_date', log_date).order('created_at', { ascending: false }).limit(1);
+  }
+  const { data: before } = await beforeQuery.maybeSingle();
 
-  const { data, error } = await supabase
-    .from(TABLES.logs)
-    .upsert(payload, { onConflict: 'user_id,log_date' })
-    .select()
-    .maybeSingle();
+  let query = log.id
+    ? supabase.from(TABLES.logs).update(payload).eq('id', log.id).eq('user_id', user_id)
+    : supabase.from(TABLES.logs).insert(payload);
+  let { data, error } = await query.select().maybeSingle();
+
+  // Compatibilidad mientras la migración 051 no esté aplicada: el esquema
+  // antiguo solo admite una fila por día y conserva el comportamiento previo.
+  if (error?.code === '23505' && !log.id) {
+    ({ data, error } = await supabase
+      .from(TABLES.logs)
+      .upsert(payload, { onConflict: 'user_id,log_date' })
+      .select()
+      .maybeSingle());
+  }
   if (error) throw translate(error, 'No se pudo guardar el registro.');
 
   const symptoms = payload.symptoms.toSorted().join(',');
@@ -272,6 +285,8 @@ export async function getSleepCheckinStatus(logDate) {
     .select('sleep_quality,sleep_prompt_completed')
     .eq('user_id', user_id)
     .eq('log_date', log_date)
+    .order('created_at', { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   // La calidad ya existía en la tabla desde la migración 027. Si falta la
@@ -318,23 +333,46 @@ export async function saveSleepQuality(logDate, value) {
     sleep_prompt_completed: true,
     updated_at: new Date().toISOString(),
   };
-  const { data, error } = await supabase
+  const existing = await supabase
     .from(TABLES.logs)
-    .upsert(payload, { onConflict: 'user_id,log_date' })
-    .select('log_date,sleep_quality')
+    .select('id')
+    .eq('user_id', user_id)
+    .eq('log_date', log_date)
+    .order('created_at', { ascending: false })
+    .limit(1)
     .maybeSingle();
+  if (existing.error) throw translate(existing.error, 'No se pudo preparar el sueño.');
+
+  const { data, error } = existing.data?.id
+    ? await supabase
+      .from(TABLES.logs)
+      .update({ sleep_quality, sleep_prompt_completed: true, updated_at: payload.updated_at })
+      .eq('id', existing.data.id)
+      .eq('user_id', user_id)
+      .select('log_date,sleep_quality')
+      .maybeSingle()
+    : await supabase
+      .from(TABLES.logs)
+      .insert(payload)
+      .select('log_date,sleep_quality')
+      .maybeSingle();
 
   // La calidad se puede guardar en el esquema original; si aún no se ha
   // aplicado 048, reintenta sin el marcador y conserva el dato del calendario.
   if (error?.code === '42703') {
-    const fallback = await supabase
-      .from(TABLES.logs)
-      .upsert(
-        { user_id, log_date, sleep_quality, updated_at: payload.updated_at },
-        { onConflict: 'user_id,log_date' }
-      )
-      .select('log_date,sleep_quality')
-      .maybeSingle();
+    const fallback = existing.data?.id
+      ? await supabase
+        .from(TABLES.logs)
+        .update({ sleep_quality, updated_at: payload.updated_at })
+        .eq('id', existing.data.id)
+        .eq('user_id', user_id)
+        .select('log_date,sleep_quality')
+        .maybeSingle()
+      : await supabase
+        .from(TABLES.logs)
+        .insert({ user_id, log_date, sleep_quality, updated_at: payload.updated_at })
+        .select('log_date,sleep_quality')
+        .maybeSingle();
     if (fallback.error) throw translate(fallback.error, 'No se pudo guardar el sueño.');
     return fallback.data;
   }
@@ -348,12 +386,25 @@ export async function dismissSleepCheckin(logDate) {
   const log_date = cleanDate(logDate);
   if (!log_date) throw new CycleError('Fecha no válida.');
 
-  const { error } = await supabase
+  const updated_at = new Date().toISOString();
+  const existing = await supabase
     .from(TABLES.logs)
-    .upsert(
-      { user_id, log_date, sleep_prompt_completed: true, updated_at: new Date().toISOString() },
-      { onConflict: 'user_id,log_date' }
-    );
+    .select('id')
+    .eq('user_id', user_id)
+    .eq('log_date', log_date)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existing.error) throw translate(existing.error, 'No se pudo cerrar el recordatorio del sueño.');
+  const { error } = existing.data?.id
+    ? await supabase
+      .from(TABLES.logs)
+      .update({ sleep_prompt_completed: true, updated_at })
+      .eq('id', existing.data.id)
+      .eq('user_id', user_id)
+    : await supabase
+      .from(TABLES.logs)
+      .insert({ user_id, log_date, sleep_prompt_completed: true, updated_at });
   if (error?.code === '42703') return { synced: false };
   if (error) throw translate(error, 'No se pudo cerrar el recordatorio del sueño.');
   return { synced: true };
@@ -362,8 +413,11 @@ export async function dismissSleepCheckin(logDate) {
 export async function deleteLog(log_date) {
   const user_id = requireUser();
   const date = cleanDate(log_date);
-  if (!date) throw new CycleError('Fecha no válida.');
-  const { error } = await supabase.from(TABLES.logs).delete().eq('user_id', user_id).eq('log_date', date);
+  const isId = typeof log_date === 'string' && !date;
+  if (!date && !isId) throw new CycleError('Fecha no válida.');
+  let query = supabase.from(TABLES.logs).delete().eq('user_id', user_id);
+  query = isId ? query.eq('id', log_date) : query.eq('log_date', date);
+  const { error } = await query;
   if (error) throw translate(error, 'No se pudo eliminar el registro.');
 }
 

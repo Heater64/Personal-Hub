@@ -22,6 +22,7 @@ import { flowLabel, energyLabel, sleepLabel, symptomLabel } from '../../data/cyc
 
 function selectedDayHTML(ctx, index, date) {
   const log = index.logs.get(date);
+  const dayLogs = index.logsByDate.get(date) || (log ? [log] : []);
   const period = (ctx.data?.periods || []).find(item =>
     item.start_date <= date && (item.end_date ? item.end_date >= date : date <= ctx.today)
   );
@@ -33,20 +34,12 @@ function selectedDayHTML(ctx, index, date) {
   if (index.ovulation.has(date)) flags.push('<span class="cy-day-status is-ovulation">Ovulación estimada</span>');
   if (log?.spotting) flags.push('<span class="cy-day-status is-spotting">Manchado registrado</span>');
 
-  const details = [];
-  if (log?.flow) details.push(['Flujo', flowLabel(log.flow)]);
-  if (log?.energy) details.push(['Energía', energyLabel(log.energy)]);
-  if (log?.sleep_quality != null) details.push(['Sueño', sleepLabel(log.sleep_quality)]);
-  if (log?.notes) details.push(['Nota', log.notes]);
-  const symptoms = log?.symptoms || [];
-  const symptomTags = symptoms.map(id => `<span class="cy-chip cy-chip--symptom">${escapeHtml(symptomLabel(id))}</span>`).join('');
-
   return `
     <section class="cy-selected-day" aria-live="polite" aria-labelledby="cySelectedDate">
       <div class="cy-selected-day__head"><div><span class="cy-hero-eyebrow">Día seleccionado</span><h2 id="cySelectedDate">${escapeHtml(fmtLong(date))}</h2></div>${cycleDay ? `<span class="cy-selected-day__cycle">Día ${cycleDay} del ciclo</span>` : ''}</div>
       ${flags.length ? `<div class="cy-day-statuses">${flags.join('')}</div>` : ''}
-      ${log ? `<div class="cy-selected-day__record"><b>Registro diario</b>${symptoms.length ? `<div class="cy-chips">${symptomTags}</div>` : '<p class="cy-muted">No se marcaron síntomas en este registro.</p>'}${details.length ? `<dl>${details.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : ''}<button type="button" class="cy-inline-action" data-edit-selected="${date}">Ver o editar registro ${icon('chevron-right', 15)}</button></div>` : `<p class="cy-muted">No hay un registro diario para esta fecha.</p>`}
-      <div class="cy-actions cy-actions--wrap"><button type="button" class="btn btn--ghost" data-add-log="${date}">${icon('plus', 16)} ${log ? 'Añadir o editar registro' : 'Añadir registro'}</button><button type="button" class="btn btn--ghost" data-add-period="${date}">${icon('droplet', 16)} Registrar menstruación</button></div>
+      ${log ? `<div class="cy-selected-day__record"><b>${dayLogs.length > 1 ? `${dayLogs.length} registros diarios` : 'Registro diario'}</b>${dayLogs.map(item => `<div class="cy-selected-day__entry"><div class="cy-selected-day__entry-meta">${item.id && dayLogs.length > 1 ? `<span>${escapeHtml(new Date(item.created_at || `${date}T00:00:00`).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))}</span>` : ''}</div>${(item.symptoms || []).length ? `<div class="cy-chips">${item.symptoms.map(id => `<span class="cy-chip cy-chip--symptom">${escapeHtml(symptomLabel(id))}</span>`).join('')}</div>` : '<p class="cy-muted">Sin síntomas seleccionados.</p>'}${[['Flujo', item.flow ? flowLabel(item.flow) : ''], ['Energía', item.energy ? energyLabel(item.energy) : ''], ['Sueño', item.sleep_quality != null ? sleepLabel(item.sleep_quality) : ''], ['Nota', item.notes || '']].filter(([, value]) => value).length ? `<dl>${[['Flujo', item.flow ? flowLabel(item.flow) : ''], ['Energía', item.energy ? energyLabel(item.energy) : ''], ['Sueño', item.sleep_quality != null ? sleepLabel(item.sleep_quality) : ''], ['Nota', item.notes || '']].filter(([, value]) => value).map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : ''}<button type="button" class="cy-inline-action" data-edit-selected="${date}"${item.id ? ` data-edit-selected-id="${escapeHtml(item.id)}"` : ''}>Ver o editar registro ${icon('chevron-right', 15)}</button></div>`).join('')}</div>` : `<p class="cy-muted">No hay un registro diario para esta fecha.</p>`}
+      <div class="cy-actions cy-actions--wrap"><button type="button" class="btn btn--ghost" data-add-log="${date}">${icon('plus', 16)} ${log ? 'Añadir otro registro' : 'Añadir registro'}</button><button type="button" class="btn btn--ghost" data-add-period="${date}">${icon('droplet', 16)} Registrar menstruación</button></div>
       ${(index.estimated.has(date) || index.fertile.has(date) || index.ovulation.has(date)) ? '<p class="cy-hint">Las marcas estimadas son orientativas: no confirman ovulación ni sirven para evitar o buscar un embarazo.</p>' : ''}
     </section>
   `;
@@ -152,6 +145,7 @@ export function bindCalendar(root, ctx) {
   root.querySelectorAll('[data-edit-selected], [data-add-log]').forEach(button => {
     button.addEventListener('click', () => {
       ctx.ui.logDate = button.dataset.editSelected || button.dataset.addLog;
+      ctx.ui.logId = button.dataset.editSelectedId || null;
       ctx.setTab('registro');
     });
   });

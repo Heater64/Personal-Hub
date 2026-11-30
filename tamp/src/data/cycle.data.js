@@ -49,6 +49,56 @@ export const SLEEP_LABELS = {
   5: 'Muy bien',
 };
 
+// Atajos visuales del registro diario. Conservan los valores numéricos que
+// ya usa la tabla de registros, para no crear otro dato paralelo.
+export const SLEEP_CHECKINS = [
+  { id: '5', label: 'Dormí genial', emoji: '😌' },
+  { id: '4', label: 'Dormí bien', emoji: '😊' },
+  { id: '3', label: 'Normal', emoji: '😐' },
+  { id: '2', label: 'Dormí mal', emoji: '😣' },
+  { id: '1', label: 'Pesadilla', emoji: '😵‍💫' },
+];
+
+// Catálogo de apetito proporcionado por la usuaria.
+// El id se guarda dentro de `symptoms`, el campo existente del registro diario.
+export const APPETITE_CATEGORIES = [
+  { id: 'fast-food', label: 'Comida rápida', emoji: '🍔' },
+  { id: 'platos', label: 'Platos', emoji: '🍽️' },
+  { id: 'desayuno-bebidas', label: 'Desayuno y bebidas', emoji: '☕' },
+  { id: 'fresco', label: 'Fresco', emoji: '🍓' },
+  { id: 'antojos', label: 'Antojos', emoji: '🍬' },
+  { id: 'otros', label: 'Otros', emoji: '✨' },
+];
+
+export const APPETITE_OPTIONS = [
+  { id: 'apetito-hamburguesa-mercadona', label: 'Hamburguesa del Mercadona', emoji: '🍔', category: 'fast-food' },
+  { id: 'apetito-kebab', label: 'kebab', emoji: '🥙', category: 'fast-food' },
+  { id: 'apetito-patatas-fritas', label: 'patatas fritas', emoji: '🍟', category: 'fast-food' },
+  { id: 'apetito-bocadillo-chorizo', label: 'bocadillo con chorizo', emoji: '🥖', category: 'fast-food' },
+  { id: 'apetito-salsa-macarrones', label: 'salsa con macarrones', emoji: '🍝', category: 'platos' },
+  { id: 'apetito-yatecomo', label: 'yatecomo', emoji: '🍜', category: 'platos' },
+  { id: 'apetito-buldak', label: 'Buldak', emoji: '🍜', category: 'platos' },
+  { id: 'apetito-carne', label: 'carne', emoji: '🥩', category: 'platos' },
+  { id: 'apetito-pelmeni', label: 'pelmeni', emoji: '🥟', category: 'platos' },
+  { id: 'apetito-la-fideua', label: 'La fideua', emoji: '🍲', category: 'platos' },
+  { id: 'apetito-zumo-naranja', label: 'zumo de naranja', emoji: '🍊', category: 'desayuno-bebidas' },
+  { id: 'apetito-kefir', label: 'kéfir', emoji: '🥛', category: 'desayuno-bebidas' },
+  { id: 'apetito-cruasan', label: 'cruasán', emoji: '🥐', category: 'desayuno-bebidas' },
+  { id: 'apetito-cafe-mercadona', label: 'un café del mercadona', emoji: '☕', category: 'desayuno-bebidas' },
+  { id: 'apetito-frutas', label: 'frutas', emoji: '🍓', category: 'fresco' },
+  { id: 'apetito-verduras', label: 'verduras', emoji: '🥦', category: 'fresco' },
+  { id: 'apetito-bayas', label: 'bayas', emoji: '🫐', category: 'fresco' },
+  { id: 'apetito-chocolate-azul', label: 'El chocolate que sabe a azul', emoji: '🍫', category: 'antojos' },
+  { id: 'apetito-papitas', label: 'papitas', emoji: '🥔', category: 'antojos' },
+  { id: 'apetito-chuches', label: 'chuches', emoji: '🍬', category: 'antojos' },
+  { id: 'apetito-algo-dulce', label: 'algo dulce', emoji: '🍭', category: 'antojos' },
+  { id: 'apetito-algo-salado', label: 'algo salado', emoji: '🥨', category: 'antojos' },
+  { id: 'apetito-algo-picante', label: 'algo picante', emoji: '🌶️', category: 'antojos' },
+  { id: 'apetito-algo-acido', label: 'algo ácido', emoji: '🍋', category: 'antojos' },
+  { id: 'apetito-algo-rico', label: 'algo rico', emoji: '😋', category: 'antojos' },
+  { id: 'apetito-mi-amigo', label: 'mi amigo', emoji: '🧸', category: 'otros' },
+];
+
 /** Campos que se pueden compartir con la pareja. `id` = clave del snapshot. */
 export const SHARE_FIELDS = [
   {
@@ -119,7 +169,11 @@ export const EDUCATION = [
 ];
 
 export function symptomById(id) {
-  return SYMPTOMS.find(item => item.id === id) || { id, label: id, emoji: '✳️' };
+  const key = String(id || '');
+  if (key.startsWith('apetito-custom:')) return { id: key, label: key.slice(15), emoji: '🍽️' };
+  return APPETITE_OPTIONS.find(item => item.id === key)
+    || SYMPTOMS.find(item => item.id === key)
+    || { id, label: id, emoji: '✳️' };
 }
 
 /**
@@ -130,6 +184,7 @@ export function symptomById(id) {
 export function symptomLabel(id) {
   const key = String(id || '');
   if (key.startsWith('custom:')) return key.slice(7);
+  if (key.startsWith('apetito-custom:')) return key.slice(15);
   return symptomById(key).label;
 }
 

@@ -6,7 +6,7 @@
 
 import { escapeHtml } from '../../utils/escape.js';
 import { addDaysISO, daysBetween } from '../../utils/cycleMath.js';
-import { flowLabel, symptomById, SLEEP_LABELS } from '../../data/cycle.data.js';
+import { flowLabel, symptomById, APPETITE_OPTIONS, SLEEP_LABELS, energyLabel } from '../../data/cycle.data.js';
 
 /* Mismos emojis en las dos caras del módulo: lo que ve ella y lo que ve él. */
 export const PHASE_EMOJI = {
@@ -28,7 +28,7 @@ export function phaseEmoji(id) {
 export function symptomChip(id) {
   const key = String(id || '');
   if (key.startsWith('custom:')) return { emoji: '✳️', label: key.slice(7) };
-  const item = symptomById(key);
+  const item = APPETITE_OPTIONS.find(option => option.id === key) || symptomById(key);
   return { emoji: item.emoji || '✳️', label: item.label };
 }
 
@@ -131,6 +131,21 @@ export function chipsHTML(chips) {
     .join('');
 }
 
+/** Métricas destacadas para escanear energía y sueño de un vistazo. */
+export function metricsHTML(log) {
+  const metrics = [];
+  if (log?.energy) {
+    const energy = { low: ['Baja', '🪫'], normal: ['Normal', '🔋'], high: ['Alta', '⚡'] }[log.energy];
+    metrics.push(['energy', energy?.[1] || '🔋', 'Energía', energy?.[0] || energyLabel(log.energy)]);
+  }
+  if (log?.sleep_quality != null) {
+    const sleep = { 1: ['Pesadilla', '😵‍💫'], 2: ['Mal', '😣'], 3: ['Normal', '😐'], 4: ['Bien', '😊'], 5: ['Genial', '😌'] }[Number(log.sleep_quality)];
+    metrics.push(['sleep', sleep?.[1] || '😴', 'Sueño', sleep?.[0] || SLEEP_LABELS[log.sleep_quality]]);
+  }
+  if (!metrics.length) return '';
+  return `<div class="cy-log-metrics" aria-label="Resumen del registro">${metrics.map(([tone, emoji, label, value]) => `<span class="cy-log-metric cy-log-metric--${tone}"><span class="cy-log-metric__emoji" aria-hidden="true">${emoji}</span><span><small>${label}</small><b>${escapeHtml(value)}</b></span></span>`).join('')}</div>`;
+}
+
 export function badge(text, tone = '') {
   return `<span class="cy-badge${tone ? ` cy-badge--${tone}` : ''}">${escapeHtml(text)}</span>`;
 }
@@ -165,6 +180,7 @@ export function buildDayIndex(ctx) {
     fertile: new Set(),
     ovulation: new Set(),
     logs: new Map(),
+    logsByDate: new Map(),
   };
 
   for (const period of data?.periods || []) {
@@ -205,7 +221,13 @@ export function buildDayIndex(ctx) {
   }
 
   for (const log of data?.logs || []) {
-    if (log?.log_date) index.logs.set(log.log_date, log);
+    if (!log?.log_date) continue;
+    const dayLogs = index.logsByDate.get(log.log_date) || [];
+    dayLogs.push(log);
+    index.logsByDate.set(log.log_date, dayLogs);
+    if (!index.logs.has(log.log_date) || String(log.created_at || '') > String(index.logs.get(log.log_date).created_at || '')) {
+      index.logs.set(log.log_date, log);
+    }
   }
 
   return index;

@@ -6,7 +6,7 @@
 import { icon } from '../../components/ui.js';
 import { escapeHtml } from '../../utils/escape.js';
 import { EDUCATION, energyLabel, sleepLabel } from '../../data/cycle.data.js';
-import { logChips, chipsHTML, badge, fmtDay, sectionTitle } from './shared.js';
+import { logChips, chipsHTML, metricsHTML, badge, fmtDay, sectionTitle } from './shared.js';
 
 function renderEducation() {
   return `
@@ -125,7 +125,8 @@ function todaySummary(ctx) {
       ${sectionTitle('◷', 'Tu registro de hoy')}
       ${isPeriod ? `<p class="cy-today-record__period">${icon('droplet', 16)} Menstruación registrada hoy</p>` : ''}
       ${chips.length ? `<div class="cy-chips cy-today-record__chips">${chipsHTML(chips)}</div>` : '<p class="cy-muted">Hay un registro guardado, sin síntomas ni flujo seleccionados.</p>'}
-      ${extra.map(([label, value]) => `<p class="cy-today-record__detail"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></p>`).join('')}
+      ${metricsHTML(log)}
+      ${extra.filter(([label]) => !['Energía', 'Sueño'].includes(label)).map(([label, value]) => `<p class="cy-today-record__detail"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></p>`).join('')}
       ${log.notes ? `<p class="cy-today-record__note">${escapeHtml(log.notes.slice(0, 220))}${log.notes.length > 220 ? '…' : ''}</p>` : ''}
       <button type="button" class="cy-inline-action" data-action="new-log">Editar ${icon('chevron-right', 15)}</button>
     </section>
@@ -146,7 +147,7 @@ function emptyHome(ctx) {
       </section>
       ${cycleFacts(ctx.cycle)}
       ${todaySummary(ctx)}
-      ${recent.length ? `<section class="cy-section cy-home-recent"><div class="cy-section-head">${sectionTitle('◷', 'Últimos registros')}<button type="button" class="cy-inline-action" data-goto="historial">Ver historial ${icon('chevron-right', 15)}</button></div><ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span></span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul></section>` : ''}
+      ${recent.length ? `<section class="cy-section cy-home-recent"><div class="cy-section-head">${sectionTitle('◷', 'Últimos registros')}<button type="button" class="cy-inline-action" data-goto="historial">Ver historial ${icon('chevron-right', 15)}</button></div><ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span>${metricsHTML(log)}</span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul></section>` : ''}
       ${renderEducation()}
     </div>
   `;
@@ -179,7 +180,7 @@ export function renderHome(ctx) {
       ${todaySummary(ctx)}
       <section class="cy-section cy-home-recent">
         <div class="cy-section-head">${sectionTitle('◷', 'Últimos registros')}<button type="button" class="cy-inline-action" data-goto="historial">Ver historial ${icon('chevron-right', 15)}</button></div>
-        ${recent.length ? `<ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span></span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul>` : '<p class="cy-empty-note">Aquí aparecerán los días que decidas registrar.</p>'}
+        ${recent.length ? `<ul class="cy-recent">${recent.map(log => `<li><button type="button" class="cy-recent-item" data-edit-log="${escapeHtml(log.log_date)}"><span class="cy-recent-dot" aria-hidden="true"></span><span class="cy-recent-body"><span class="cy-recent-date">${escapeHtml(fmtDay(log.log_date))}</span><span class="cy-chips">${chipsHTML(logChips(log))}</span>${metricsHTML(log)}</span><span class="cy-recent-chev" aria-hidden="true">${icon('chevron-right', 16)}</span></button></li>`).join('')}</ul>` : '<p class="cy-empty-note">Aquí aparecerán los días que decidas registrar.</p>'}
       </section>
       ${renderEducation()}
     </div>

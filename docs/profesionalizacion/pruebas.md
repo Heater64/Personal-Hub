@@ -590,3 +590,99 @@ Tras el reporte de que los personajes habían desaparecido, se recuperaron los d
 **APK Android.** `cap sync` actualizó los assets y `./gradlew.bat testDebugUnitTest assembleDebug --offline` generó `apks/Tamp1.9-ubicacion.apk` (debug, versionCode 10/versionName 1.9; SHA-256 `cff1d3428b73e00a6377481bad26d94cf0336a404e348545ce9602f356d5d4a3`). 97/97 pruebas JVM, 0 fallos; `DeviceStatusServiceLocationTest` 2/2. No se instaló ni se abrió; `CAP_SERVER_URL` remoto sigue configurado y la validación física sigue pendiente.
 
 **Suite y límites.** `npm test`: 588/588; `npm run build`: 274 módulos; ESLint dirigido: sin diagnósticos; `git diff --check` con `cr-at-eol` en los archivos del incremento: correcto. No se usaron móviles físicos. La migración 050 sigue sin aplicar, así que el trigger de orden no está activo en remoto. La corrección Android de `requestFreshLocation` tiene evidencia JVM de esta compilación (97/97), no una ejecución en dispositivo. La APK generada no se instaló.
+
+### A-105 — Accesos rápidos de Inicio para sueño y apetito — 2026-11-30
+
+Se retiró Open When del grupo visual de accesos rápidos y se conservaron Mal día y Menstruación. Se añadieron Sueño y Apetito con enlaces al registro diario; cada enlace usa `focus` para desplazar el formulario a calidad del sueño o al síntoma de apetito. El campo de notas existente permite escribir qué comida apetece sin crear una segunda fuente de datos ni aplicar migraciones remotas.
+
+La captura del navegador local confirmó las cuatro tarjetas en una fila, con nombres accesibles y sin cambios de datos. La prueba específica y `npm test` pasan (589/589); `npm run build` y `npm run lint` pasan con 0 errores. Persisten 94 avisos heredados de ESLint. No se probaron móviles físicos ni se escribieron datos reales.
+
+### A-106 — Apartado diario y registro de Princesa en Menstruación — 2026-11-30
+
+Menstruación incorpora la pestaña «Hoy» y un apartado breve «Lo de hoy» con tarjetas de Sueño y Qué te apetece. Ambas reutilizan el registro diario existente: la primera enfoca calidad del sueño y la segunda el síntoma de apetito y las notas opcionales. Se corrigió el catálogo de pestañas para que la vista `registro` no fuese restablecida a «Inicio» al cargar; antes de la corrección ese reinicio impedía llegar al formulario desde el perfil de Princesa.
+
+En el navegador local, con «Mi princesa», se confirmó «Lo de hoy», la pestaña «Hoy» y el formulario completo de registro sin guardar cambios. Sentimientos mostró sus controles de ánimo y el estado guardado de la cuenta. Prueba específica 114/114 y suite completa 590/590; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se usaron móviles físicos ni se escribieron datos reales.
+
+### A-107 — Check-ins visuales de sueño y apetito — 2026-11-30
+
+Los accesos de Inicio abren tarjetas visuales dentro de «Hoy»: Sueño ofrece cinco estados con emojis (incluida Pesadilla) y sincroniza el valor existente de calidad del sueño; Apetito ofrece Pizza y Helado como catálogo inicial y una entrada libre para añadir otra comida. El apetito se guarda en el mismo registro diario mediante los síntomas existentes, sin migración remota. Energía y sueño ahora tienen métricas destacadas en las tarjetas de registros recientes.
+
+En el navegador local, con «Mi princesa», se observaron las cinco opciones de sueño, Pizza, Helado y el campo «Otra cosa»; se seleccionó Pizza solo para comprobar el estado visual y después se recargó sin guardar. La consola no mostró errores. Prueba específica 115/115 y suite completa 591/591; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se usaron móviles físicos ni se escribieron datos reales.
+
+### A-108 — Barra visual de energía — 2026-11-30
+
+Energía dejó de mostrarse como tres píldoras independientes y ahora usa una barra segmentada con tres niveles, iconos 🪫/🔋/⚡, estado activo coral y foco visible. Mantiene los ids `low`, `normal` y `high`, por lo que no cambia el contrato de guardado.
+
+La captura del navegador local confirmó la barra dentro de «Registro diario» y las métricas destacadas en «Últimos registros», sin seleccionar ni guardar cambios. Prueba específica 116/116 y suite completa 592/592; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se usaron móviles físicos ni se escribieron datos reales.
+
+### A-109 — Sueño y apetito visibles juntos — 2026-11-30
+
+El foco recibido desde Inicio ya no decide qué tarjeta se pinta. La tarjeta «Lo de hoy» muestra siempre los dos paneles —Sueño y Apetito—; `focus` solo coloca el cursor inicial en el panel elegido. Así se puede registrar una cosa, la otra o ambas en el mismo registro diario.
+
+En el navegador local, al entrar desde el acceso de Sueño con «Mi princesa», se confirmaron las dos secciones, las cinco opciones de sueño y Pizza, Helado y «Otra cosa». Suite completa 592/592; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
+### A-110 — Paneles de Sueño y Apetito apilados — 2026-11-30
+
+Los paneles de «Lo de hoy» pasan a una sola columna en todos los anchos. Cada tarjeta ocupa el ancho disponible y conserva su foco, opciones y campo libre, evitando que los emojis y las etiquetas se compriman o se solapen.
+
+La captura del navegador local confirmó primero Sueño y debajo Apetito, con sus controles legibles. Suite completa 592/592; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
+### A-111 — Categorías de apetito — 2026-11-30
+
+Las opciones de «¿Qué te apetece?» se agrupan visualmente en Comida rápida, Platos, Desayuno y bebidas, Fresco, Antojos y Otros. Se conservan los textos proporcionados, la selección única, el registro existente y la entrada libre «Otra cosa».
+
+La vista local confirmó las seis categorías y que la opción personalizada permanece dentro del panel de apetito, separada del panel de Sueño. Suite completa 592/592; `npm run build` pasa y ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
+### A-112 — Selección múltiple y registros del mismo día — 2026-11-30
+
+El apetito permite seleccionar varias opciones a la vez y conservarlas en el mismo registro. El formulario también ofrece «Añadir otro registro de este día» cuando ya existe una entrada; cada nueva entrada se identifica por su `id` para no sobrescribir las anteriores. La migración `sql/051_ciclo_registros_multiples_dia.sql` retira la unicidad histórica por día, pero queda pendiente de aplicación remota.
+
+La vista local confirmó las opciones de apetito agrupadas y el guardado compatible con el esquema antiguo. Prueba específica 116/116, suite completa 592/592 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales ni se aplicó la migración remota.
+
+### A-113 — Redondez de Flujo y Síntomas — 2026-11-30
+
+Las tarjetas de «Flujo menstrual» y «Síntomas» usan ahora el mismo radio medio de 16px que las tarjetas de comida, en lugar de la forma de píldora completa. Se mantienen sus rejillas, estados activos, foco visible y controles de selección.
+
+Prueba específica 117/117 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. El cambio es visual y no escribe datos.
+
+### A-114 — Tarjeta de día seleccionado — 2026-11-30
+
+La tarjeta del día seleccionado en el calendario ahora separa visualmente la cabecera, el estado menstrual, el registro diario, las métricas y las acciones. La nota tiene mejor lectura, los síntomas se agrupan sin confundirse con los datos y el ciclo aparece como una etiqueta independiente.
+
+Prueba específica 118/118, suite completa 594/594 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
+### A-116 — Tarjeta de ciclo actual — 2026-11-30
+
+La tarjeta «Tu ciclo actual» ahora separa con más claridad el estado y su badge, el día del ciclo, la explicación de fase, la próxima menstruación y la información estimada. Usa paneles internos, mejor contraste y una composición adaptable para anchos pequeños.
+
+Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+
+### A-117 — Atajos combinados y sección de widgets en Inicio — 2026-11-30
+
+Inicio vuelve a mostrar «Open When» y reúne Sueño y Apetito en un único acceso a «Hoy», ya que ambos se registran en la misma pantalla. También se restauró la tarjeta «Añadir widgets», que abre la hoja de widgets con sus vistas previas y opciones de colocación.
+
+Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos personales ni se colocaron widgets durante la revisión.
+
+### A-118 — Widgets al final de Inicio — 2026-11-30
+
+La tarjeta «Añadir widgets» se movió al final del contenido de Inicio, después de las fechas, distancia, seguimiento y destacados. Conserva el mismo acceso a la hoja de widgets.
+
+Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos ni se colocaron widgets.
+
+### A-119 — Tarjeta combinada de Sueño y Apetito — 2026-11-30
+
+El acceso combinado de Inicio se compactó visualmente con dos mini-iconos separados y el texto «Sueño + apetito», evitando que la etiqueta se amontone en anchos estrechos. Mantiene la descripción accesible completa y la navegación al registro diario.
+
+Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos.
+
+### A-120 — Iconos del acceso «Sueño y apetito» — 2026-11-30
+
+Se conserva el texto visible «Sueño y apetito» y se mejora el icono combinado: la luna queda como elemento principal y la taza aparece como distintivo superpuesto, con separación, contraste y foco sin cambiar la navegación.
+
+Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos.
+
+### A-115 — Retirada del bloque «Lo de hoy» en Inicio — 2026-11-30
+
+Se eliminó de la vista Inicio de Menstruación el bloque duplicado «Lo de hoy», incluidos sus accesos de Sueño y Apetito. Se conserva «Tu registro de hoy», el historial y el formulario completo de la pestaña «Hoy».
+
+Prueba específica 118/118, suite completa 594/594 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
