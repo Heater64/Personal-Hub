@@ -61,6 +61,24 @@ function safeMedia(value) {
   } catch { return ''; }
 }
 
+function socialMedia(url) {
+  const safe = safeMedia(url);
+  if (!safe) return null;
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+      const match = parsed.pathname.match(/\/video\/(\d+)/);
+      return match ? { platform: 'TikTok', kind: 'tiktok', id: match[1], url: safe } : null;
+    }
+    if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
+      return /\/(p|reel|tv)\/[A-Za-z0-9_-]+/.test(parsed.pathname)
+        ? { platform: 'Instagram', kind: 'instagram', url: safe } : null;
+    }
+  } catch { /* URL already validated by safeMedia */ }
+  return null;
+}
+
 export function PlanesPage(router) {
   const page = document.createElement('section');
   page.className = 'planes-page';
@@ -149,7 +167,14 @@ export function PlanesPage(router) {
   function detail(plan) {
     if (!plan) return `${header()}${emptyStateHTML({ icon: 'search', title: 'No se encontró este plan', text: 'Puede haber sido eliminado o todavía no estar sincronizado.', action: { label: 'Volver a Planes', href: '#/planes' } })}`;
     const media = safeMedia(plan.cover_url);
-    return `<header class="planes-detail__header"><button type="button" class="icon-btn" data-back aria-label="Volver a Planes">${icon('chevron-left', 20)}</button><div><span class="planes-page__eyebrow">${esc(categoryLabel(categories, plan.category_id))}</span><h1 id="planes-title">${esc(plan.title)}</h1></div><button type="button" class="plan-card__favorite" data-fav="${esc(plan.id)}" aria-label="${plan.is_favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}" aria-pressed="${plan.is_favorite}">${icon('heart', 19)}</button></header>${media ? `<img class="planes-detail__cover" src="${esc(media)}" alt="">` : ''}<div class="planes-detail__content"><p class="planes-detail__status is-${esc(plan.status)}">${esc(stateLabels[plan.status])}${plan.planned_day ? ` · ${esc(dateLabel(plan.planned_day))}` : ''}</p>${plan.description ? `<p>${esc(plan.description)}</p>` : '<p class="text-muted">Sin descripción.</p>'}<dl class="planes-detail__facts">${plan.location ? `<div><dt>Lugar</dt><dd>${esc(plan.location)}</dd></div>` : ''}${plan.budget_cents != null ? `<div><dt>Presupuesto</dt><dd>${esc(money(plan.budget_cents))}</dd></div>` : ''}${plan.duration_minutes ? `<div><dt>Duración</dt><dd>${esc(duration(plan.duration_minutes))}</dd></div>` : ''}${plan.place_type ? `<div><dt>Entorno</dt><dd>${plan.place_type === 'casa' ? 'En casa' : 'Fuera'}</dd></div>` : ''}</dl>${plan.memory_text ? `<section class="planes-memory"><h2>Recuerdo</h2><p>${esc(plan.memory_text)}</p></section>` : ''}<div class="planes-detail__actions"><button type="button" class="btn btn-primary" data-edit="${esc(plan.id)}">Editar</button><button type="button" class="btn-soft" data-status="${esc(plan.id)}">${plan.status === PLAN_STATES.completed ? 'Volver a pendiente' : 'Marcar como realizada'}</button>${plan.source_url ? `<a class="btn-soft" href="${esc(safeMedia(plan.source_url))}" target="_blank" rel="noopener noreferrer">${icon('external', 16)} Ver enlace original</a>` : ''}<button type="button" class="btn-danger" data-remove="${esc(plan.id)}">Eliminar</button></div></div>`;
+    const source = socialMedia(plan.source_url);
+    const category = categories.find(item => item.id === plan.category_id);
+    const fallback = `<span class="planes-detail__media-fallback" style="--media-color:var(--${categoryTone(category)})">${icon(category?.icon || 'spark', 42)}<strong>${esc(categoryLabel(categories, plan.category_id))}</strong></span>`;
+    const mediaBlock = source ? `<div class="planes-detail__media" data-media-host data-media-kind="${source.kind}" data-media-id="${esc(source.id || '')}" data-media-url="${esc(source.url)}">${media ? `<img src="${esc(media)}" alt="" loading="eager">` : fallback}<button type="button" class="planes-detail__media-play" data-media-play>${icon('play', 18)} <span>Ver en ${source.platform}</span></button></div>` : media ? `<div class="planes-detail__media"><img src="${esc(media)}" alt="" loading="eager"></div>` : plan.source_url ? `<div class="planes-detail__media planes-detail__media--fallback">${fallback}<a class="btn-soft" href="${esc(safeMedia(plan.source_url))}" target="_blank" rel="noopener noreferrer">${icon('external', 16)} Abrir enlace original</a></div>` : '';
+    const facts = [plan.location && ['Lugar', plan.location], plan.budget_cents != null && ['Presupuesto', money(plan.budget_cents)], plan.duration_minutes && ['Duración', duration(plan.duration_minutes)], plan.place_type && ['Entorno', plan.place_type === 'casa' ? 'En casa' : 'Fuera']].filter(Boolean);
+    const schedule = `<section class="planes-detail__schedule" aria-labelledby="planesScheduleTitle"><div><span class="planes-kicker">Calendario</span><h2 id="planesScheduleTitle">${plan.planned_day ? `Programado para el ${esc(dateLabel(plan.planned_day))}` : 'Sin fecha programada'}</h2></div><div class="planes-detail__schedule-actions">${plan.planned_day ? `<a class="btn-soft" href="#/calendario">${icon('calendar', 16)} Ver calendario</a><button type="button" class="btn-soft" data-schedule="${esc(plan.id)}">Reprogramar</button><button type="button" class="btn-quiet" data-schedule-cancel="${esc(plan.id)}">Cancelar</button>` : `<button type="button" class="btn-soft" data-schedule="${esc(plan.id)}">${icon('calendar', 16)} Programar plan</button>`}</div></section>`;
+    const primary = plan.status === PLAN_STATES.completed ? `<button type="button" class="btn btn-primary" data-edit-memory="${esc(plan.id)}">${icon('heart', 16)} ${plan.memory_text ? 'Editar recuerdo' : 'Añadir recuerdo'}</button>` : `<button type="button" class="btn btn-primary" data-status="${esc(plan.id)}">${icon('check', 16)} Marcar como realizada</button>`;
+    return `<article class="planes-detail"><header class="planes-detail__header"><button type="button" class="icon-btn" data-back aria-label="Volver a Planes">${icon('chevron-left', 20)}</button><div><span class="planes-page__eyebrow">${esc(categoryLabel(categories, plan.category_id))}</span><h1 id="planes-title">${esc(plan.title)}</h1></div><div class="planes-detail__header-actions"><button type="button" class="plan-card__favorite" data-fav="${esc(plan.id)}" aria-label="${plan.is_favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}" aria-pressed="${plan.is_favorite}">${icon('heart', 19)}</button><details class="planes-detail__menu"><summary class="icon-btn" aria-label="Más acciones">${icon('more', 19)}</summary><div class="planes-detail__menu-popover"><button type="button" data-edit="${esc(plan.id)}">${icon('edit', 16)} Editar idea</button>${plan.source_url ? `<button type="button" data-share="${esc(plan.id)}">${icon('upload', 16)} Compartir enlace</button>` : ''}<button type="button" class="is-danger" data-remove="${esc(plan.id)}">${icon('trash', 16)} Eliminar</button></div></details></div></header>${mediaBlock}<div class="planes-detail__content"><div class="planes-detail__intro"><span class="planes-detail__status is-${esc(plan.status)}">${esc(stateLabels[plan.status])}</span>${plan.description ? `<p>${esc(plan.description)}</p>` : ''}</div>${facts.length ? `<dl class="planes-detail__facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}${schedule}${plan.memory_text ? `<section class="planes-memory"><span class="planes-kicker">Recuerdo</span><p>${esc(plan.memory_text)}</p></section>` : ''}<div class="planes-detail__actions">${primary}${plan.source_url ? `<a class="btn-quiet" href="${esc(safeMedia(plan.source_url))}" target="_blank" rel="noopener noreferrer">${icon('external', 16)} Enlace original</a>` : ''}</div></div></article>`;
   }
 
   function emptyList(visible) {
@@ -219,6 +244,51 @@ export function PlanesPage(router) {
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); }); dialog.showModal();
   }
 
+  function scheduleDialog(plan) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'planes-dialog planes-schedule-dialog';
+    dialog.innerHTML = `<form method="dialog" class="planes-form"><header><div><span class="planes-page__eyebrow">Calendario</span><h2>${plan.planned_day ? 'Reprogramar plan' : 'Programar plan'}</h2></div><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('x', 18)}</button></header><label><span>Fecha</span><input name="planned_day" type="date" value="${esc(plan.planned_day || '')}" required></label><p class="planes-form__error" role="alert"></p><footer><button type="submit" class="btn btn-primary">Guardar fecha</button><button type="button" class="btn-soft" data-close>Cancelar</button></footer></form>`;
+    page.append(dialog);
+    const form = dialog.querySelector('form');
+    const close = () => { dialog.close(); dialog.remove(); };
+    dialog.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      try {
+        const result = await savePlan({ ...plan, planned_day: form.elements.planned_day.value, status: plan.status === PLAN_STATES.completed ? PLAN_STATES.completed : PLAN_STATES.planned }, plan);
+        plans = plans.map(item => item.id === plan.id ? result.plan : item);
+        close(); paint(); toast(result.offline ? 'Fecha guardada localmente' : 'Plan programado', 'success');
+      } catch (error) { form.querySelector('[role=alert]').textContent = error.message || 'No se pudo programar el plan.'; }
+    });
+    dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+    dialog.showModal();
+    form.elements.planned_day.focus();
+  }
+
+  async function loadDetailMedia(host) {
+    const kind = host.dataset.mediaKind;
+    if (kind === 'tiktok') {
+      host.innerHTML = `<iframe class="planes-detail__embed" src="https://www.tiktok.com/player/v1/${encodeURIComponent(host.dataset.mediaId)}?controls=1&autoplay=0&description=1&music_info=1" title="Vídeo de TikTok" loading="lazy" allow="fullscreen; encrypted-media; picture-in-picture"></iframe>`;
+      return;
+    }
+    host.innerHTML = `<blockquote class="instagram-media" data-instgrm-permalink="${esc(host.dataset.mediaUrl)}" data-instgrm-version="14"><a href="${esc(host.dataset.mediaUrl)}" target="_blank" rel="noopener noreferrer">Ver publicación en Instagram</a></blockquote>`;
+    if (!document.querySelector('script[data-instagram-embed]')) {
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://www.instagram.com/embed.js';
+      script.dataset.instagramEmbed = 'true';
+      document.head.append(script);
+    } else if (window.instgrm?.Embeds?.process) window.instgrm.Embeds.process();
+  }
+
+  async function sharePlan(plan) {
+    const url = `${window.location.origin}${window.location.pathname}#/planes/${encodeURIComponent(plan.id)}`;
+    try {
+      if (navigator.share) await navigator.share({ title: plan.title, text: 'Una idea para Tamp', url });
+      else { await navigator.clipboard.writeText(url); toast('Enlace copiado', 'success'); }
+    } catch (error) { if (error?.name !== 'AbortError') toast('No se pudo compartir el enlace', 'error'); }
+  }
+
   async function load() {
     loading = true; paint();
     try { await flushPlanQueue(); const [categoryData, result] = await Promise.all([listPlanCategories(), listPlans()]); if (disposed) return; categories = categoryData; plans = result.plans; offline = result.offline; error = ''; }
@@ -239,10 +309,15 @@ export function PlanesPage(router) {
     if (button.dataset.tab) { activeTab = button.dataset.tab; filters.status = activeTab; paint(); return; }
     if (button.hasAttribute('data-search') || button.hasAttribute('data-filters')) { filterDialog(); return; }
     if (button.dataset.fav) { const plan = plans.find(item => item.id === button.dataset.fav); if (!plan) return; const result = await savePlan({ ...plan, is_favorite: !plan.is_favorite }, plan); plans = plans.map(item => item.id === plan.id ? result.plan : item); paint(); return; }
+    if (button.hasAttribute('data-media-play')) { const host = button.closest('[data-media-host]'); if (host) await loadDetailMedia(host); return; }
     if (button.dataset.open) { selected = button.dataset.open; router.navigate(`/planes/${selected}`); return; }
+    if (button.dataset.share) { const plan = plans.find(item => item.id === button.dataset.share); if (plan) await sharePlan(plan); return; }
     if (button.dataset.edit) { editor(plans.find(item => item.id === button.dataset.edit)); return; }
+    if (button.dataset.editMemory) { editor(plans.find(item => item.id === button.dataset.editMemory)); return; }
     if (button.hasAttribute('data-back')) { selected = null; router.navigate('/planes'); return; }
     if (button.dataset.status) { const plan = plans.find(item => item.id === button.dataset.status); if (!plan) return; const nextStatus = plan.status === PLAN_STATES.completed ? PLAN_STATES.pending : PLAN_STATES.completed; const result = await savePlan({ ...plan, status: nextStatus, planned_day: nextStatus === PLAN_STATES.pending ? null : plan.planned_day }, plan); plans = plans.map(item => item.id === plan.id ? result.plan : item); paint(); return; }
+    if (button.dataset.schedule) { const plan = plans.find(item => item.id === button.dataset.schedule); if (plan) scheduleDialog(plan); return; }
+    if (button.dataset.scheduleCancel) { const plan = plans.find(item => item.id === button.dataset.scheduleCancel); if (!plan || !confirm('¿Cancelar la fecha de este plan?')) return; const result = await savePlan({ ...plan, planned_day: null, status: plan.status === PLAN_STATES.planned ? PLAN_STATES.pending : plan.status }, plan); plans = plans.map(item => item.id === plan.id ? result.plan : item); paint(); return; }
     if (button.dataset.remove) { const plan = plans.find(item => item.id === button.dataset.remove); if (!plan || !confirm('¿Eliminar esta idea?')) return; await removePlan(plan); plans = plans.filter(item => item.id !== plan.id); selected = null; router.navigate('/planes'); paint(); }
   });
   unsubscribe = subscribeToPlans(() => { void load(); });
