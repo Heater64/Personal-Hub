@@ -46,6 +46,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Compartir enlaces desde TikTok, Instagram y otras apps. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
             <!-- Deep link de los widgets: personalhub://juntos abre la
                  pantalla del aniversario. Capacitor lo entrega como
                  appUrlOpen y la web navega a /juntos. -->

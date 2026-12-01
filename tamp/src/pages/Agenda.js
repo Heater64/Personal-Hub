@@ -16,6 +16,7 @@ import { emptyStateHTML, skeletonHTML } from '../components/states.js';
 import { icon, openSheet, closeSheets, toast } from '../components/ui.js';
 import { pushOverlayHistory, finalizeOverlayClose } from '../utils/overlayHistory.js';
 import { loadGiftsCatalog } from '../services/gifts.service.js';
+import { mountScheduleTabs } from '../components/ScheduleTabs.js';
 
 const DAY = 86400000;
 const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -1091,7 +1092,7 @@ function renderAgenda(kind, router = null) {
   const isFeeling = !isCalendar;
   const own = userStore.getUser()?.id;
   const canCreate = !isCalendar || userStore.isAdmin;
-  const canEdit = row => (isCalendar ? userStore.isAdmin : row.author_id === own);
+  const canEdit = row => (isCalendar ? Boolean(row.plan_id) || userStore.isAdmin : row.author_id === own);
 
   let rows = [];
   let loaded = false;
@@ -1158,6 +1159,9 @@ function renderAgenda(kind, router = null) {
     <div class="ag-list" data-results></div>
     <dialog class="ag-dialog" aria-label="${esc(meta.action)}"></dialog>
   `;
+
+  page.dataset.userId = own || '';
+  const cleanupScheduleTabs = isCalendar ? mountScheduleTabs(page) : () => {};
 
   const el = selector => page.querySelector(selector);
   const dialog = el('dialog');
@@ -1416,7 +1420,9 @@ function renderAgenda(kind, router = null) {
         }
         <div class="ag-card__body">
           <p class="ag-card__meta">${esc(bits.join(' · '))}</p>
-          <h3 class="ag-card__title">${esc(row.title)}</h3>
+          ${row.plan_id
+            ? `<button class="ag-card__title ag-card__title--link" type="button" data-open-plan="${esc(row.plan_id)}">${esc(row.title)}</button>`
+            : `<h3 class="ag-card__title">${esc(row.title)}</h3>`}
           ${
             row.detail && !gift
               ? row.detail.length > 280
@@ -1766,6 +1772,11 @@ function renderAgenda(kind, router = null) {
   /* ---------- eventos ---------- */
 
   page.addEventListener('click', async event => {
+    const openPlan = event.target.closest('[data-open-plan]');
+    if (openPlan && router) {
+      router.navigate(`/planes/${encodeURIComponent(openPlan.dataset.openPlan)}`);
+      return;
+    }
     const todayLink = event.target.closest('[data-today-scroll]');
     if (todayLink) {
       month = todayISO().slice(0, 7);
@@ -1875,6 +1886,7 @@ function renderAgenda(kind, router = null) {
 
   page.cleanup = () => {
     active = false;
+    cleanupScheduleTabs();
     window.removeEventListener('focus', refreshOnResume);
     window.removeEventListener('online', refreshOnResume);
     dialog.close();

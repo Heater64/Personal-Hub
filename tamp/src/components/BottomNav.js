@@ -1,6 +1,6 @@
 /* ==========================================
    BottomNav — navegación inferior (móvil)
-   4 pestañas definidas por el registro de rutas, con indicador activo suave
+   5 pestañas definidas por el registro de rutas, con indicador activo suave
    y píldora en el icono. Las etiquetas y la visibilidad salen del mismo
    registro para ambos roles.
    ========================================== */

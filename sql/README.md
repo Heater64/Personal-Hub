@@ -59,7 +59,10 @@ Los archivos **dependen entre sí** — ejecútalos en orden numérico.
 | **046** | `046_sorpresas_organizador_privado.sql` | **Organizador de Mis sorpresas: personas privadas por usuario, regalos ligados a personas propias, campos de ocasión/tienda/precio real/archivo y presupuesto mensual por cuenta** | 🔴 privacidad / columnas + tabla nueva |
 | 048 | `048_checkin_sueno.sql` | Check-in diario de sueño en `cycle_daily_logs`; el RPC de pareja lo devuelve solo cuando Princesa autoriza `sleep_quality` | añade marcador + actualiza RPC |
 | **049** | `049_cycle_partner_minimized_snapshot.sql` | Reduce la respuesta del resumen de pareja a datos derivados y campos autorizados; las fechas originales solo salen con permiso `period`. Añade consentimiento independiente para avisos del ciclo, apagado por defecto | actualiza RPC + añade columna |
+| **053** | `053_planes.sql` | Colección compartida de Planes y categorías personalizables, con estados, programación, enlaces y referencias de recuerdos | crea tablas + RLS; pendiente de aplicar |
+| **054** | `054_calendario_horarios.sql` | Horarios personales/compartidos, temporadas, excepciones y disponibilidad con RPC de detalle seguro | crea tablas + RLS; pendiente de aplicar |
 | **050** | `050_location_fix_order.sql` | Evita que un latido con GPS antiguo sobrescriba una posición más reciente en `couple_locations`; conserva batería, red y hora de envío | trigger BEFORE UPDATE |
+| **052** | `052_recorridos_compartidos.sql` | Recorridos automáticos compartidos, puntos precisos, cola de publicación y control de notificaciones duplicadas | tabla + RLS; pendiente de aplicar |
 
 ---
 
@@ -295,6 +298,7 @@ SELECT policyname, tablename, cmd FROM pg_policies
 | Recordatorios programados | `push_reminders` | Los escribe la API con `service_role`; el cliente solo lee (y solo el admin) |
 | Preferencias de avisos | `notification_prefs` | Por persona y atada a `auth.uid()`; el envío del servidor las lee antes de mandar. Las columnas `admin_*` (024) gobiernan lo que recibe él |
 | Calendario compartido, sorpresas y Mal Día | `tamp_entries` | Una fila por registro, con `kind` y autor; la RLS limita a la pareja y deja las sorpresas solo para su autor |
+| Horarios y disponibilidad | `schedule_*` | Actividades, temporadas, excepciones y disponibilidad con RLS por propietario; la RPC `visible_schedule_items()` enmascara los detalles compartidos como «Ocupado» |
 | Lugares compartidos y entradas | `couple_places`, `couple_place_presence`, `couple_place_events` | RLS limita los sitios a la pareja; la API valida entradas por ubicación y entrega avisos solo al otro miembro |
 
 ---

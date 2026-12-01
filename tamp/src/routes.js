@@ -29,7 +29,7 @@
      chrome:false  sin sidebar ni barra inferior (login)
      genericTopbar la barra móvil pone «Volver» en vez del nombre
 
-   Regla de producto: ambos roles comparten Inicio y las cuatro pestañas
+   Regla de producto: ambos roles comparten Inicio y las cinco pestañas
    principales. El panel de administración se abre desde Perfil.
    ========================================== */
 
@@ -174,6 +174,27 @@ export const ROUTES = [
     bottomNav: true,
     sidebar: true,
     sidebarGroup: 'sentimientos',
+  },
+  {
+    path: '/planes',
+    label: 'Planes',
+    icon: 'spark',
+    title: 'Planes · Personal Hub',
+    lazy: true,
+    section: 'planes',
+    mobileRoot: true,
+    bottomNav: true,
+    sidebar: true,
+  },
+  {
+    path: '/planes/:id',
+    label: 'Detalle del plan',
+    icon: 'spark',
+    title: 'Detalle del plan · Personal Hub',
+    lazy: true,
+    section: 'planes',
+    parent: '/planes',
+    genericTopbar: true,
   },
   {
     path: '/juegos',
@@ -377,8 +398,8 @@ const SIDEBAR_GROUPS = [
   },
 ];
 
-// Las cuatro pestañas principales son iguales para ambos roles.
-export const BOTTOM_NAV_PATHS = ['/', '/rincon', '/sentimientos', '/perfil'];
+// Las cinco pestañas principales son iguales para ambos roles.
+export const BOTTOM_NAV_PATHS = ['/', '/rincon', '/sentimientos', '/planes', '/perfil'];
 
 // ==========================================
 // CONSULTAS

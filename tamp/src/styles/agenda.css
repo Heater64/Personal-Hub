@@ -560,6 +560,23 @@
   overflow-wrap: anywhere;
 }
 
+.ag-card__title--link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ag-card__title--link:focus-visible {
+  outline: 2px solid var(--color-accent, #ff765f);
+  outline-offset: 3px;
+}
+
 .ag-card__text {
   margin: 4px 0 0;
   font-size: var(--fs-sm);

@@ -58,7 +58,7 @@ import {
   isFresh,
 } from '../services/location.service.js';
 import { fetchPartnerProfile } from '../services/presence.service.js';
-import { openDeviceSettings } from '../services/device.service.js';
+import { openDeviceSettings, readAutomaticJourneyStatus, pauseAutomaticJourneys } from '../services/device.service.js';
 import { initHomePortada } from '../components/HomePortada.js';
 import { openWidgetsSheet } from '../components/WidgetsSheet.js';
 import {
@@ -77,6 +77,10 @@ import {
   markNotificationsRead,
   clearNotificationHistory,
 } from '../services/notifications.service.js';
+import { deleteJourney, listSharedJourneys } from '../services/journeys.service.js';
+import { journeyNotification as formatJourneyNotification } from '../utils/journeys.js';
+import { listSchedules } from '../services/schedules.service.js';
+import { occurrencesForRange } from '../utils/schedules.js';
 
 /** Guarda un widget en segundo plano: si falla, queda el aviso y el Inicio sigue. */
 function trackWidgetSave(promise) {
@@ -91,24 +95,93 @@ function notificationDate(timestamp) {
   }
 }
 
-function openNotificationCenter() {
+function journeyPreviewSvg(points, large = false) {
+  const valid = (Array.isArray(points) ? points : [])
+    .filter(point => Number.isFinite(Number(point?.lat)) && Number.isFinite(Number(point?.lng)));
+  if (valid.length < 2) return '<div class="home-journey-preview home-journey-preview--empty">Sin puntos suficientes para dibujar el trayecto</div>';
+  const lats = valid.map(point => Number(point.lat));
+  const lngs = valid.map(point => Number(point.lng));
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const width = 320, height = large ? 220 : 112, pad = 24;
+  const scaleX = value => pad + ((value - minLng) / Math.max(maxLng - minLng, 0.000001)) * (width - pad * 2);
+  const scaleY = value => height - pad - ((value - minLat) / Math.max(maxLat - minLat, 0.000001)) * (height - pad * 2);
+  const line = valid.map(point => `${scaleX(Number(point.lng)).toFixed(1)},${scaleY(Number(point.lat)).toFixed(1)}`).join(' ');
+  const start = valid[0], end = valid.at(-1);
+  return `<div class="home-journey-preview${large ? ' home-journey-preview--large' : ''}" aria-label="Previsualización del recorrido"><svg viewBox="0 0 ${width} ${height}" role="img" aria-hidden="true"><path class="home-journey-preview__road" d="M0 ${height * .28} C80 ${height * .55}, 170 ${height * .05}, ${width} ${height * .72}"/><polyline class="home-journey-preview__route" points="${line}"/><circle class="home-journey-preview__point home-journey-preview__point--start" cx="${scaleX(Number(start.lng)).toFixed(1)}" cy="${scaleY(Number(start.lat)).toFixed(1)}" r="6"/><circle class="home-journey-preview__point home-journey-preview__point--end" cx="${scaleX(Number(end.lng)).toFixed(1)}" cy="${scaleY(Number(end.lat)).toFixed(1)}" r="6"/></svg></div>`;
+}
+
+function journeySummary(journey) {
+  const distance = Number(journey?.distance_m);
+  const duration = Number(journey?.duration_s);
+  const km = Number.isFinite(distance) ? `${(distance / 1000).toFixed(distance >= 10000 ? 0 : 1).replace('.', ',')} km` : 'Distancia no disponible';
+  const min = Number.isFinite(duration) && duration >= 0 ? `${Math.round(duration / 60)} min` : 'Duración no disponible';
+  return `${km} · ${min}`;
+}
+
+function openJourneyDetail(journey) {
+  openSheet('Recorrido compartido', sheet => {
+    const body = document.createElement('div');
+    body.className = 'home-journey-detail';
+    body.innerHTML = `${journeyPreviewSvg(journey.points, true)}<div class="home-journey-detail__metrics"><strong>${escapeHtml(journeySummary(journey))}</strong><span>${escapeHtml(notificationDate(journey.started_at))} → ${escapeHtml(notificationDate(journey.ended_at))}</span></div><p class="home-journey-detail__privacy">Este trayecto no aparece en el mapa principal. Solo lo veis quienes compartís la pareja.</p><div class="home-journey-detail__actions"><button type="button" class="btn btn--ghost" data-close-journey>Volver</button>${journey.owner_id === userStore.getUser()?.id ? '<button type="button" class="btn btn--danger" data-delete-journey>Eliminar recorrido</button>' : ''}</div>`;
+    body.querySelector('[data-close-journey]')?.addEventListener('click', () => sheet.querySelector('[data-close]')?.click());
+    body.querySelector('[data-delete-journey]')?.addEventListener('click', async event => {
+      event.currentTarget.disabled = true;
+      try {
+        await deleteJourney(journey.id);
+        sheet.querySelector('[data-close]')?.click();
+      } catch {
+        event.currentTarget.disabled = false;
+      }
+    });
+    sheet.appendChild(body);
+  });
+}
+
+function journeyCardHTML(journey, notification) {
+  return `<li class="home-notification-item home-notification-item--journey${notification.read ? '' : ' is-unread'}" data-trip-id="${escapeHtml(journey.id)}"><span class="home-notification-item__icon" aria-hidden="true">${icon('map', 17)}</span><div class="home-notification-item__journey"><button type="button" class="home-notification-item__open" data-open-journey><span><b>Recorrido compartido</b><p>${escapeHtml(journeySummary(journey))}</p><time datetime="${escapeHtml(new Date(journey.shared_at || journey.created_at).toISOString())}">${escapeHtml(notificationDate(journey.shared_at || journey.created_at))}</time></span>${journeyPreviewSvg(journey.points)}</button></div></li>`;
+}
+
+function openNotificationCenter(router) {
   openSheet('Notificaciones', sheet => {
     const wrap = document.createElement('div');
     wrap.className = 'home-notification-center';
     wrap.innerHTML = '<div class="home-notification-center__loading">Cargando tus avisos…</div>';
-    const render = items => {
-      wrap.innerHTML = items.length
-        ? `<div class="home-notification-center__intro"><span>Guardadas en este dispositivo</span><button type="button" class="home-notification-center__clear">Borrar historial</button></div><ul class="home-notification-list">${items.map(item => `<li class="home-notification-item${item.read ? '' : ' is-unread'}"><span class="home-notification-item__icon" aria-hidden="true">${icon('bell', 17)}</span><div><b>${escapeHtml(item.title)}</b><p>${escapeHtml(item.body)}</p><time datetime="${escapeHtml(new Date(item.createdAt).toISOString())}">${escapeHtml(notificationDate(item.createdAt))}</time></div></li>`).join('')}</ul>`
-        : '<div class="home-notification-empty"><span aria-hidden="true">🔔</span><b>Aún no hay notificaciones</b><p>Aquí aparecerán los avisos que lleguen a este dispositivo.</p></div>';
+    let currentItems = [];
+    let currentJourneys = [];
+    let journeyState = null;
+    const render = (items, journeys = []) => {
+      currentItems = items;
+      currentJourneys = journeys;
+      const journeyItems = journeys.map(journey => ({ journey, notification: formatJourneyNotification(journey) }));
+      const journeyControl = isNative() && journeyState ? `<button type="button" class="btn btn--sm btn--journey" data-journey-action>${journeyState.paused ? 'Reanudar recorridos' : 'Pausar recorridos'}</button>` : '';
+      const journeyStatus = isNative() && journeyState ? `<small class="home-notification-center__journey-status">Recorridos automáticos ${journeyState.paused ? 'en pausa' : 'activos'}</small>` : '';
+      const intro = `<div class="home-notification-center__intro"><span>Guardadas para vosotros</span><div class="home-notification-center__actions">${journeyStatus}${journeyControl}${items.length || journeyItems.length ? '<button type="button" class="home-notification-center__clear">Borrar historial</button>' : ''}</div></div>`;
+      wrap.innerHTML = items.length || journeyItems.length
+        ? `${intro}<ul class="home-notification-list">${[...items.map(item => `<li class="home-notification-item${item.read ? '' : ' is-unread'}"><span class="home-notification-item__icon" aria-hidden="true">${icon('bell', 17)}</span><div><b>${escapeHtml(item.title)}</b><p>${escapeHtml(item.body)}</p><time datetime="${escapeHtml(new Date(item.createdAt).toISOString())}">${escapeHtml(notificationDate(item.createdAt))}</time></div></li>`), ...journeyItems.map(({ journey, notification }) => journeyCardHTML(journey, notification))].join('')}</ul>`
+        : `${intro}<div class="home-notification-empty"><span aria-hidden="true">🔔</span><b>Aún no hay notificaciones</b><p>Aquí aparecerán los avisos que lleguen a este dispositivo.</p></div>`;
       wrap.querySelector('.home-notification-center__clear')?.addEventListener('click', async () => {
         await clearNotificationHistory();
         render([]);
       });
+      wrap.querySelectorAll('[data-open-journey]').forEach(button => button.addEventListener('click', () => {
+        const journey = journeys.find(item => item.id === button.closest('[data-trip-id]')?.dataset.tripId);
+        if (journey) openJourneyDetail(journey);
+      }));
+      wrap.querySelector('[data-journey-action]')?.addEventListener('click', async event => {
+        event.currentTarget.disabled = true;
+        journeyState = await pauseAutomaticJourneys(!journeyState?.paused);
+        render(currentItems, currentJourneys);
+      });
     };
-    listNotificationHistory().then(async items => {
-      render(items);
+    Promise.all([listNotificationHistory(), listSharedJourneys().catch(() => []), isNative() ? readAutomaticJourneyStatus() : null]).then(async ([items, journeys, state]) => {
+      journeyState = state;
+      render(items, journeys);
+      const requestedJourney = router?.currentRoute?.query?.trip_id;
+      const journey = journeys.find(item => item.id === requestedJourney);
+      if (journey) openJourneyDetail(journey);
       await markNotificationsRead();
-    }).catch(() => render([]));
+    }).catch(() => render([], []));
     sheet.appendChild(wrap);
   });
 }
@@ -440,6 +513,8 @@ function todayCards(partnerMood = null, partnerMoodStatus = 'loading') {
    ========================================== */
 let sharedNextEvent = null;
 let sharedNextEventRequest = null;
+let sharedTodaySchedules = [];
+let sharedTodaySchedulesRequest = null;
 
 /** Carga el próximo plan del calendario compartido (una petición por visita). */
 function loadSharedNextEvent() {
@@ -478,6 +553,20 @@ function nextDateCard() {
       ${icon('chev', 18)}
     </button>
   `;
+}
+
+function todayScheduleCard() {
+  const today = todayISO();
+  const items = sharedTodaySchedules.flatMap(row => occurrencesForRange(row, today, today));
+  const first = items.sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
+  return `<button class="home-schedule-card" type="button" data-route="/calendario"><span class="home-schedule-card__icon">${icon('clock', 20)}</span><span><span class="home-schedule-card__eyebrow">Vuestro día</span><strong>${first ? escapeHtml(first.title) : 'Consulta vuestros horarios'}</strong><small>${first ? `${escapeHtml(first.start_time.slice(0, 5))}–${escapeHtml(first.end_time.slice(0, 5))}` : 'Horarios y disponibilidad compartida'}</small></span>${icon('chev', 18)}</button>`;
+}
+
+function loadTodaySchedules() {
+  if (!sharedTodaySchedulesRequest) {
+    sharedTodaySchedulesRequest = listSchedules().then(result => { sharedTodaySchedules = result.schedules || []; return sharedTodaySchedules; }).catch(() => sharedTodaySchedules).finally(() => { sharedTodaySchedulesRequest = null; });
+  }
+  return sharedTodaySchedulesRequest;
 }
 /**
  * El día especial de hoy, en el Inicio y siempre visible: la hoja se abre una
@@ -1057,6 +1146,7 @@ export function HomePage(router) {
     ${shortcutsHTML()}
 
     <div id="homeNextDateSlot">${nextDateCard()}</div>
+    <div id="homeTodayScheduleSlot">${todayScheduleCard()}</div>
     <div id="homeSpecialEventSlot">${todayEventBanner()}</div>
 
     ${distancePanelHTML()}
@@ -1272,6 +1362,12 @@ export function HomePage(router) {
   void loadSharedNextEvent().then(() => {
     if (page.isConnected) paintNextDate();
   });
+  void loadTodaySchedules().then(() => {
+    if (page.isConnected) {
+      const slot = page.querySelector('#homeTodayScheduleSlot');
+      if (slot) slot.innerHTML = todayScheduleCard();
+    }
+  });
 
   loadSpecialDates()
     .then(() => {
@@ -1299,7 +1395,7 @@ export function HomePage(router) {
   page.addEventListener('click', event => {
     const notifications = event.target.closest('[data-open-notifications]');
     if (notifications && page.contains(notifications)) {
-      openNotificationCenter();
+      openNotificationCenter(router);
       return;
     }
     const special = event.target.closest('[data-special-event]');

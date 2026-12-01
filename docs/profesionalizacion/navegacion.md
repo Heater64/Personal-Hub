@@ -13,7 +13,7 @@
 
 ## Reglas existentes observadas
 
-- Cuatro pestañas principales compartidas: Inicio, Rincón, Sentimientos y Perfil.
+- Cinco pestañas principales compartidas: Inicio, Rincón, Sentimientos, Planes y Perfil.
 - Algunas pantallas hijas tienen padre explícito; otras (por ejemplo Juntos y Mapa) se abren a pantalla completa desde widgets/enlaces internos.
 - Overlay history añade estado de historial para que Atrás cierre capas antes de abandonar la ruta.
 - Tocar de nuevo la pestaña activa desplaza la pantalla al inicio.
@@ -51,5 +51,5 @@ Al abrir una ficha desde Personajes, «Volver» restauraba Mundo porque `history
 
 ## Riesgos por confirmar
 
-- El comentario antiguo de `BottomNav.js` contaba cinco secciones, aunque el registro define cuatro; se corrigió para reflejar el registro y la navegación observada.
+- El registro de rutas y `BottomNav.js` comparten cinco secciones principales: Inicio, Rincón, Sentimientos, Planes y Perfil. Planes es una raíz propia, no una pantalla hija de Rincón.
 - No afirmar que el historial restaura estado visual completo hasta probar varios cambios de pestaña en una sesión autenticada y Android.

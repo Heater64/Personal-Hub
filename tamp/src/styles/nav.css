@@ -32,13 +32,13 @@
   }
 
   .brand-mark {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--r-md);
+    width: 44px;
+    height: 44px;
+    border-radius: 0;
     display: block;
-    object-fit: cover;
+    object-fit: contain;
     flex: none;
-    box-shadow: var(--sh-m);
+    box-shadow: none;
   }
 
   .brand h1,

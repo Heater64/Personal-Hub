@@ -129,6 +129,28 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
 
+  // Web Share Target: keep the shared URL/title in the SPA query so the
+  // authenticated Planes screen can show the save form. The body is never
+  // cached and is limited to the fields declared in manifest.json.
+  if (request.method === 'POST' && url.pathname === '/share/planes') {
+    event.respondWith((async () => {
+      try {
+        const form = await request.formData();
+        const params = new URLSearchParams();
+        for (const key of ['title', 'text', 'url']) {
+          const value = form.get(key);
+          if (typeof value === 'string' && value.trim()) params.set(key, value.trim().slice(0, 2000));
+        }
+        const target = new URL('/', self.location.origin);
+        target.hash = `#/planes?share=${encodeURIComponent(params.toString())}`;
+        return Response.redirect(target.href, 303);
+      } catch {
+        return Response.redirect(new URL('/#/planes', self.location.origin).href, 303);
+      }
+    })());
+    return;
+  }
+
   // Solo GET
   if (request.method !== 'GET') return;
   // Solo http/https
@@ -304,8 +326,8 @@ self.addEventListener('push', event => {
   const title = payload.title || 'Personal Hub';
   const options = {
     body: payload.body || '',
-    icon: payload.icon || 'https://res.cloudinary.com/dcsent4fs/image/upload/v1783958827/imagen_192x192_cqgclt.png',
-    badge: payload.badge || 'https://res.cloudinary.com/dcsent4fs/image/upload/v1783958838/imagen_180x180_vzdvku.png',
+    icon: payload.icon || '/icons/icon-192.png',
+    badge: payload.badge || '/icons/icon-180.png',
     tag: payload.tag || 'default',
     data: {
       ...payload.data,

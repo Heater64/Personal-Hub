@@ -104,10 +104,71 @@ export async function entries(kind) {
       .range(offset, offset + 499);
     if (error) throw error;
     rows.push(...data);
-    if (data.length < 500) return rows;
+    if (data.length < 500) break;
   }
+  if (kind !== 'event') return rows;
+
+  // Planes usa su propia tabla y sus propias políticas, pero el calendario
+  // comparte esta lectura para que Inicio y Calendario no mantengan copias.
+  const { data: plans, error: plansError } = await supabase
+    .from('couple_plans')
+    .select('id, author_id, title, description, location, planned_day, status, removed_at, created_at, updated_at')
+    .is('removed_at', null)
+    .not('planned_day', 'is', null)
+    .order('planned_day', { ascending: false });
+  if (!plansError) {
+    rows.push(...(plans || []).map(plan => ({
+      id: `plan:${plan.id}`,
+      plan_id: plan.id,
+      author_id: plan.author_id,
+      kind: 'event',
+      title: plan.title,
+      detail: plan.description || '',
+      day: plan.planned_day,
+      clock: null,
+      place: plan.location || '',
+      frequency: 'once',
+      state: plan.status,
+      created_at: plan.created_at,
+      updated_at: plan.updated_at,
+      removed_at: plan.removed_at,
+    })));
+  }
+  return rows;
 }
 export async function writeEntry(kind, values, original) {
+  if (kind === 'event' && original?.plan_id) {
+    const plannedDay = values.removed_at ? null : values.day || null;
+    const status = values.removed_at ? 'pendiente' : plannedDay ? 'planeada' : 'pendiente';
+    const { data, error } = await supabase
+      .from('couple_plans')
+      .update({
+        title: values.title ?? original.title,
+        description: values.detail ?? original.detail ?? '',
+        location: values.place ?? original.place ?? '',
+        planned_day: plannedDay,
+        status,
+      })
+      .eq('id', original.plan_id)
+      .eq('updated_at', original.updated_at)
+      .select('*')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('El plan ha cambiado en otro dispositivo. Actualiza antes de editar.');
+    return {
+      ...original,
+      ...values,
+      id: `plan:${data.id}`,
+      plan_id: data.id,
+      title: data.title,
+      detail: data.description,
+      place: data.location,
+      day: data.planned_day,
+      status: data.status,
+      updated_at: data.updated_at,
+      removed_at: data.removed_at,
+    };
+  }
   const query = original
     ? supabase
         .from('tamp_entries')
@@ -124,6 +185,14 @@ export async function writeEntry(kind, values, original) {
 }
 /** Borrado definitivo de una sorpresa (política `tamp_entries_purge`). */
 export async function deleteEntryForever(kind, id) {
+  if (kind === 'event' && String(id).startsWith('plan:')) {
+    const { error } = await supabase
+      .from('couple_plans')
+      .update({ removed_at: new Date().toISOString() })
+      .eq('id', String(id).slice(5));
+    if (error) throw error;
+    return;
+  }
   const { data, error } = await supabase
     .from('tamp_entries')
     .delete()

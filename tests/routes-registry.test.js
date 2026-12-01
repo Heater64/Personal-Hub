@@ -27,7 +27,7 @@ const PATHS = [
   '/juegos', '/juegos/online/abc', '/canciones',
   '/canciones?v=favoritas', '/series', '/thoseeyes', '/razones', '/openwhen',
   '/calendario', '/calendario?day=2026-10-06', '/agenda', '/maldia',
-  '/sentimientos', '/sorpresas', '/menstruacion',
+  '/sentimientos', '/planes', '/planes/plan-1', '/sorpresas', '/menstruacion',
   '/juntos', '/mapa', '/ositos', '/perfil', '/admin', '/justthewayyouare'
 ];
 
@@ -36,13 +36,15 @@ const BOTTOM_ANTES = [
   { id: 'home', label: 'Inicio', icon: 'home', href: '/' },
   { id: 'rincon', label: 'Rincón', icon: 'heart', href: '/rincon' },
   { id: 'sentimientos', label: 'Sentimientos', icon: 'heart-handshake', href: '/sentimientos' },
+  { id: 'planes', label: 'Planes', icon: 'spark', href: '/planes' },
   { id: 'perfil', label: 'Perfil', icon: 'user', href: '/perfil' }
 ];
 
 const SIDEBAR_ANTES = [
   { id: 'home', label: 'Inicio', icon: 'home', href: '/' },
   { id: 'rincon', label: 'Rincón', icon: 'heart', href: '/rincon' },
-  { id: 'sentimientos', label: 'Sentimientos', icon: 'heart-handshake', href: '/sentimientos' }
+  { id: 'sentimientos', label: 'Sentimientos', icon: 'heart-handshake', href: '/sentimientos' },
+  { id: 'planes', label: 'Planes', icon: 'spark', href: '/planes' }
 ];
 
 const SECTION_PARENT_ANTES = {
@@ -54,7 +56,7 @@ const SECTION_PARENT_ANTES = {
   ositos: 'rincon'
 };
 
-const MOBILE_ROOTS_ANTES = ['/', '/rincon', '/sentimientos', '/perfil'];
+const MOBILE_ROOTS_ANTES = ['/', '/rincon', '/sentimientos', '/planes', '/perfil'];
 
 const META_ANTES = {
   '/galeria': { label: 'Recuerdos', icon: 'image' },
@@ -83,7 +85,8 @@ const SENTIMIENTOS_HIJOS_ANTES = [
 
 const baseOf = (p) => p.split('?')[0];
 const registryPathFor = (path) =>
-  path.replace(/^\/juegos\/online\/[^/]+$/, '/juegos/online/:gameId');
+  path.replace(/^\/juegos\/online\/[^/]+$/, '/juegos/online/:gameId')
+    .replace(/^\/planes\/[^/]+$/, '/planes/:id');
 
 test('cada ruta registrada tiene un caso de navegación representativo', () => {
   const covered = new Set(PATHS.map(path => registryPathFor(baseOf(path))));
@@ -97,7 +100,7 @@ function seccionActivaAntes(path) {
   const id = baseOf(path).split('/')[1] || 'home';
   if (id === 'home') return 'home';
   if (id === 'perfil' || id === 'admin') return 'perfil'; // el admin marcaba Perfil
-  if (id === 'rincon' || id === 'sentimientos') return id;
+  if (id === 'rincon' || id === 'sentimientos' || id === 'planes') return id;
   return SECTION_PARENT_ANTES[id];
 }
 
@@ -106,6 +109,7 @@ function backAntes(path) {
   if (path.startsWith('/juegos/online/')) return '/juegos';
   const base = baseOf(path);
   if (RINCON_HIJOS_ANTES.includes(base)) return '/rincon';
+  if (base.startsWith('/planes/')) return '/planes';
   if (SENTIMIENTOS_HIJOS_ANTES.includes(base)) return '/sentimientos';
   return '/';
 }
@@ -134,7 +138,7 @@ test('el registro describe cada ruta una sola vez y con lo que la navegación ne
 
   // Las pestañas que existen son las que la barra usa de verdad.
   const pestañas = new Set(bottomNavItems(ROLE_USER).map(i => i.id));
-  for (const id of ['home', 'rincon', 'sentimientos', 'perfil']) {
+  for (const id of ['home', 'rincon', 'sentimientos', 'planes', 'perfil']) {
     assert.ok(pestañas.has(id), `falta la pestaña ${id}`);
   }
 });
@@ -169,7 +173,7 @@ test('Curiosidades deja de ser una ruta y las URL antiguas vuelven a Rincón', (
 // LA USUARIA NO NOTA EL CAMBIO
 // ==========================================
 
-test('ambos roles tienen la misma barra inferior de cuatro secciones', () => {
+test('ambos roles tienen la misma barra inferior de cinco secciones', () => {
   assert.deepEqual(bottomNavItems(ROLE_USER), BOTTOM_ANTES);
   assert.deepEqual(bottomNavItems(ROLE_ADMIN), BOTTOM_ANTES);
 });
@@ -202,6 +206,7 @@ test('los grupos contextuales del menú lateral no cambian', () => {
   }
   // Y de dónde sale cada grupo es la ruta, no una lista paralela.
   assert.equal(sidebarGroupFor('/canciones?v=favoritas')?.title, 'Música');
+  assert.equal(sidebarGroupFor('/planes'), null, 'Planes es una raíz principal sin grupo contextual');
 });
 
 test('raíces móviles, barra de vuelta y destino de Atrás siguen igual para la usuaria', () => {
@@ -228,7 +233,7 @@ test('raíces móviles, barra de vuelta y destino de Atrás siguen igual para la
   assert.equal(mobileBackTarget('/no-existe', ROLE_USER), '/');
 });
 
-test('la pestaña activa corresponde a una de las cuatro secciones compartidas', () => {
+test('la pestaña activa corresponde a una de las cinco secciones compartidas', () => {
   for (const path of PATHS) {
     const esperado = seccionActivaAntes(path);
     if (baseOf(path) === '/admin') continue; // Admin se abre desde Perfil.
@@ -246,6 +251,7 @@ test('sin navegación y etiquetas de sección siguen resolviéndose igual', () =
   // Nombres de la analítica del panel (lo que antes era SECTION_LABELS).
   assert.equal(labelForPath('/'), 'Inicio');
   assert.equal(labelForPath('/rincon'), 'Rincón');
+  assert.equal(labelForPath('/planes'), 'Planes');
   assert.equal(labelForPath('/juegos/online/1'), 'Juegos', 'la analítica agrupa por sección raíz');
   assert.equal(labelForPath('/calendario?day=2026-10-06'), 'Calendario');
   assert.equal(labelForPath('/no-existe'), '/no-existe');
@@ -267,7 +273,7 @@ test('el admin comparte Inicio y la navegación principal, con Admin aparte', ()
   assert.equal(routeFor('/admin').skipMood, true);
   assert.equal(routeFor('/admin').adminOnly, true);
 
-  // El admin usa las mismas cuatro pestañas y abre su panel desde Perfil.
+  // El admin usa las mismas cinco pestañas y abre su panel desde Perfil.
   assert.ok(bottomNavItems(ROLE_ADMIN).some(i => i.id === 'home'), 'el admin tiene Inicio en la barra inferior de móvil');
   assert.ok(bottomNavItems(ROLE_ADMIN).some(i => i.href === '/'), 'el admin tiene Inicio en la barra inferior de móvil');
   assert.ok(sidebarItems(ROLE_ADMIN).some(i => i.href === '/'), 'el admin tiene Inicio en el menú lateral de PC');

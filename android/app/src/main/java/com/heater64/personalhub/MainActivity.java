@@ -1,8 +1,12 @@
 package com.heater64.personalhub;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.Intent;
 import android.view.View;
+
+import org.json.JSONObject;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -36,12 +40,14 @@ public class MainActivity extends BridgeActivity {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return windowInsets;
         });
+        dispatchShareIntent(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        dispatchShareIntent(intent);
     }
 
     @Override
@@ -56,5 +62,26 @@ public class MainActivity extends BridgeActivity {
         if (intent == null || !DeviceStatusService.ACTION_USER_LOCATION_REFRESH.equals(intent.getAction())) return;
         intent.setAction(null);
         DeviceStatusService.requestLocationUpdateFromUser(this);
+    }
+
+    /** Entrega ACTION_SEND a la ruta autenticada de Planes sin registrar el contenido. */
+    private void dispatchShareIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        String title = intent.getStringExtra(Intent.EXTRA_TITLE);
+        if ((text == null || text.trim().isEmpty()) && (title == null || title.trim().isEmpty())) return;
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("title", title == null ? "" : title);
+            payload.put("text", text == null ? "" : text);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String script = "window.dispatchEvent(new CustomEvent('tamp:share',{detail:" + payload + "}));";
+                getBridge().getWebView().evaluateJavascript(script, null);
+            }, 700);
+        } catch (Exception ignored) {
+            // Un ACTION_SEND malformado no debe impedir que Tamp se abra.
+        }
+        intent.setAction(null);
     }
 }

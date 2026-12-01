@@ -66,6 +66,8 @@ const PAGES = {
   '/minecraft': lazy(() => import('./pages/Minecraft.js').then(m => m.MinecraftPage)),
   '/canciones': lazy(() => import('./pages/Canciones.js').then(m => m.CancionesPage)),
   '/sentimientos': lazy(() => import('./pages/Sentimientos.js').then(m => m.SentimientosPage)),
+  '/planes': lazy(() => import('./pages/Planes.js').then(m => m.PlanesPage)),
+  '/planes/:id': lazy(() => import('./pages/Planes.js').then(m => m.PlanesPage)),
   '/juegos': lazy(() => import('./pages/Juegos.js').then(m => m.JuegosPage)),
   '/juegos/online/:gameId': lazy(() => import('./pages/OnlineGame.js').then(m => m.OnlineGamePage)),
   // Un solo m�dulo de calendario. Los enlaces antiguos con `gift` o
@@ -105,6 +107,13 @@ function init() {
   // Create router
   const router = new Router({
     container: document.getElementById('app'),
+  });
+
+  // Android ACTION_SEND arrives as a local event from MainActivity. Keep the
+  // payload in the hash so the normal authenticated router owns the form.
+  window.addEventListener('tamp:share', event => {
+    const raw = typeof event.detail === 'string' ? event.detail : JSON.stringify(event.detail || {});
+    router.navigate(`/planes?share=${encodeURIComponent(raw.slice(0, 5000))}`);
   });
 
   // Ninguna ruta se queda sin página ni ninguna página sin ruta: el registro

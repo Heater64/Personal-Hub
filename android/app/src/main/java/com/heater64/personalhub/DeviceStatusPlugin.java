@@ -89,6 +89,64 @@ public class DeviceStatusPlugin extends Plugin {
         getBridge().executeOnMainThread(() -> call.resolve(readStatus()));
     }
 
+    @PluginMethod
+    public void startJourney(PluginCall call) {
+        String clientId = call.getString("clientId", "");
+        String error = DeviceStatusService.startJourney(getContext(), clientId);
+        if (!error.isEmpty()) {
+            call.resolve(journeyState(error));
+            return;
+        }
+        call.resolve(toJsJourneyState(DeviceStatusService.journeyState(getContext())));
+    }
+
+    @PluginMethod
+    public void stopJourney(PluginCall call) {
+        call.resolve(toJsJourneyState(DeviceStatusService.stopJourney(getContext())));
+    }
+
+    @PluginMethod
+    public void discardJourney(PluginCall call) {
+        DeviceStatusService.discardJourney(getContext());
+        call.resolve(toJsJourneyState(DeviceStatusService.journeyState(getContext())));
+    }
+
+    @PluginMethod
+    public void journeyStatus(PluginCall call) {
+        call.resolve(toJsJourneyState(DeviceStatusService.journeyState(getContext())));
+    }
+
+    @PluginMethod
+    public void journeyAutoStatus(PluginCall call) {
+        call.resolve(toJsJourneyState(DeviceStatusService.journeyAutoState(getContext())));
+    }
+
+    @PluginMethod
+    public void pauseJourneyAuto(PluginCall call) {
+        boolean paused = Boolean.TRUE.equals(call.getBoolean("paused", true));
+        call.resolve(toJsJourneyState(DeviceStatusService.setJourneyAutoPaused(getContext(), paused)));
+    }
+
+    private JSObject toJsJourneyState(JSONObject state) {
+        JSObject out = new JSObject();
+        if (state == null) return out;
+        out.put("active", state.optBoolean("active", false));
+        out.put("clientId", state.optString("clientId", ""));
+        out.put("startedAt", state.optLong("startedAt", 0L));
+        out.put("points", state.optJSONArray("points"));
+        out.put("enabled", state.optBoolean("enabled", false));
+        out.put("paused", state.optBoolean("paused", false));
+        out.put("automatic", state.optBoolean("automatic", false));
+        return out;
+    }
+
+    private JSObject journeyState(String error) {
+        JSObject out = new JSObject();
+        out.put("active", false);
+        out.put("lastError", error);
+        return out;
+    }
+
     private void resolveStart(PluginCall call, String error) {
         JSObject out = trackingState(getContext());
         if (error != null) out.put("lastError", error);

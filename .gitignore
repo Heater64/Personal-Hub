@@ -65,6 +65,7 @@ android/app/capacitor.build.gradle
 !apks/Tamp1.8.apk
 !apks/Tamp1.9.apk
 !apks/Tamp1.9-ubicacion.apk
+!apks/Tamp2.0.apk
 
 # Credenciales de Firebase (cuenta de servicio: secreto, va en Vercel)
 firebase-service-account.json

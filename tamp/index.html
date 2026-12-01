@@ -68,17 +68,14 @@
       transition: opacity .45s ease, visibility .45s ease;
     }
     .boot-splash__logo {
-      width: 84px;
-      height: 84px;
-      border-radius: 26px;
+      width: 104px;
+      height: 104px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 42px;
-      background: var(--accent, #e8735a);
-      box-shadow: 0 10px 34px var(--accent-dim-strong, rgba(198, 90, 58, .35));
       animation: boot-pulse 1.6s ease-in-out infinite;
     }
+    .boot-splash__logo img { width: 100%; height: 100%; object-fit: contain; }
     .boot-splash__name {
       font-family: 'Inter', system-ui, sans-serif;
       font-weight: 700;
@@ -150,13 +147,15 @@
   <!-- Critical CSS -->
   <link rel="stylesheet" href="/src/styles/main.css">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/dcsent4fs/image/upload/v1783958827/imagen_192x192_cqgclt.png">
-  <link rel="apple-touch-icon" href="https://res.cloudinary.com/dcsent4fs/image/upload/v1783958838/imagen_180x180_vzdvku.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
   <meta property="og:image" content="https://res.cloudinary.com/dcsent4fs/image/upload/v1777118022/Gemini_Generated_Image_6wkfln6wk_aj0v2y.png">
 </head>
 <body>
   <div id="boot-splash" aria-hidden="true">
-    <div class="boot-splash__logo">🧸</div>
+    <div class="boot-splash__logo"><img src="/assets/brand/tamp-icon-transparent.png" alt=""></div>
     <div class="boot-splash__name">Tamp</div>
     <div class="boot-splash__bar"></div>
     <div class="boot-splash__tag">Hecho con amor</div>

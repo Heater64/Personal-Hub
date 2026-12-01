@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat;
 import androidx.core.location.LocationManagerCompat;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -66,6 +67,10 @@ public class DeviceStatusService extends Service {
     private static final long CHANGE_DELAY_MS = 5_000L;
     private static final long RETRY_MS = 60_000L;
     private static final long MAX_BATTERY_ALERT_RETRY_MS = 15 * 60_000L;
+    private static final int JOURNEY_MAX_ACCURACY_M = 50;
+    private static final float JOURNEY_MIN_DISTANCE_M = 150f;
+    private static final long JOURNEY_IDLE_MS = 5 * 60 * 1000L;
+    private static final long JOURNEY_DETECTION_INTERVAL_MS = 30_000L;
 
     // La generación invalida envíos y renovaciones en curso al cambiar de cuenta o salir.
     private static final Object CONFIG_LOCK = new Object();
@@ -87,6 +92,11 @@ public class DeviceStatusService extends Service {
     private boolean publishAgain;
     private boolean batteryAlertSending;
     private volatile Fix lastFix;
+    private boolean journeyRecording;
+    private boolean automaticJourneysEnabled;
+    private boolean journeyAutoPaused;
+    private JSONArray journeyPoints = new JSONArray();
+    private long journeyStartedAt;
 
     private LocationManager locationManager;
     private LocationListener locationListener;
@@ -215,6 +225,78 @@ public class DeviceStatusService extends Service {
         return "disabled".equals(locationServicesState(context)) ? "location-disabled" : "";
     }
 
+    static String startJourney(Context context, String clientId) {
+        if (!hasPreciseLocationPermission(context)) return "precise-location-required";
+        if ("disabled".equals(locationServicesState(context))) return "location-disabled";
+        DeviceStatusService service = active;
+        if (service == null) return "service-not-running";
+        synchronized (CONFIG_LOCK) {
+            SharedPreferences prefs = prefs(context);
+            if (prefs.getBoolean("journey_active", false)) return "already-recording";
+            service.journeyRecording = true;
+            service.journeyStartedAt = System.currentTimeMillis();
+            service.journeyPoints = new JSONArray();
+            prefs.edit().putBoolean("journey_active", true)
+                    .putString("journey_client_id", clientId == null ? "" : clientId)
+                    .putLong("journey_started_at", service.journeyStartedAt)
+                    .putString("journey_points", "[]").apply();
+            service.restartLocationUpdatesForJourney();
+        }
+        return "";
+    }
+
+    static JSONObject journeyState(Context context) {
+        JSONObject out = new JSONObject();
+        SharedPreferences prefs = prefs(context);
+        try {
+            out.put("active", prefs.getBoolean("journey_active", false));
+            out.put("clientId", prefs.getString("journey_client_id", ""));
+            out.put("startedAt", prefs.getLong("journey_started_at", 0L));
+            out.put("points", new JSONArray(prefs.getString("journey_points", "[]")));
+        } catch (Exception ignored) {
+            return new JSONObject();
+        }
+        return out;
+    }
+
+    static JSONObject journeyAutoState(Context context) {
+        JSONObject out = journeyState(context);
+        try {
+            out.put("enabled", isEnabled(context) && isRunning() && hasPreciseLocationPermission(context));
+            out.put("paused", prefs(context).getBoolean("journey_auto_paused", false));
+            out.put("automatic", true);
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    static JSONObject setJourneyAutoPaused(Context context, boolean paused) {
+        DeviceStatusService service = active;
+        if (service != null) {
+            service.journeyAutoPaused = paused;
+            if (paused && service.journeyRecording) service.finishAutomaticJourney();
+        }
+        prefs(context).edit().putBoolean("journey_auto_paused", paused).apply();
+        if (service != null) service.restartLocationUpdatesForJourney();
+        return journeyAutoState(context);
+    }
+
+    static JSONObject stopJourney(Context context) {
+        DeviceStatusService service = active;
+        if (service != null) {
+            service.journeyRecording = false;
+            service.restartLocationUpdatesForJourney();
+        }
+        prefs(context).edit().putBoolean("journey_active", false).apply();
+        return journeyState(context);
+    }
+
+    static void discardJourney(Context context) {
+        DeviceStatusService service = active;
+        if (service != null) { service.journeyRecording = false; service.journeyPoints = new JSONArray(); }
+        prefs(context).edit().remove("journey_active").remove("journey_client_id")
+                .remove("journey_started_at").remove("journey_points").apply();
+    }
+
     /** Espera a que Android confirme el arranque en primer plano. */
     static void start(Context context, Runnable callback) {
         if (callback != null) START_WAITERS.add(callback);
@@ -308,7 +390,10 @@ public class DeviceStatusService extends Service {
 
         active = this;
         prefs(this).edit().remove("last_error").remove("running").apply();
+        journeyAutoPaused = prefs(this).getBoolean("journey_auto_paused", false);
+        automaticJourneysEnabled = hasPreciseLocationPermission(this) && !journeyAutoPaused;
         registerDeviceObservers();
+        restoreJourneyState();
         registerLocationUpdates();
         if (refreshRequested) requestFreshLocation();
         else schedulePublish(0L);
@@ -500,7 +585,8 @@ public class DeviceStatusService extends Service {
     private boolean registerProvider(String provider) {
         try {
             // Si el proveedor está apagado, Android reanuda sus avisos al habilitarlo.
-            locationManager.requestLocationUpdates(provider, LOCATION_INTERVAL_MS, 0f,
+            long interval = automaticJourneysEnabled ? (journeyRecording ? 10_000L : JOURNEY_DETECTION_INTERVAL_MS) : LOCATION_INTERVAL_MS;
+            locationManager.requestLocationUpdates(provider, interval, 0f,
                     locationListener, Looper.getMainLooper());
             acceptLocation(locationManager.getLastKnownLocation(provider));
             return true;
@@ -508,6 +594,15 @@ public class DeviceStatusService extends Service {
             Log.w(TAG, "Proveedor de ubicación no disponible: " + provider);
             return false;
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void restartLocationUpdatesForJourney() {
+        if (locationManager != null && locationListener != null) {
+            locationManager.removeUpdates(locationListener);
+            locationListener = null;
+        }
+        registerLocationUpdates();
     }
 
     private boolean acceptLocation(Location candidate) {
@@ -525,8 +620,78 @@ public class DeviceStatusService extends Service {
                     && (!candidate.hasAccuracy() || candidate.getAccuracy() > previous.getAccuracy() * 2)) return false;
         }
         lastFix = new Fix(candidate, precise);
+        recordJourneyLocation(candidate);
         schedulePublish(previous == null ? 0L : CHANGE_DELAY_MS);
         return true;
+    }
+
+    private void recordJourneyLocation(Location candidate) {
+        if ((!automaticJourneysEnabled && !journeyRecording) || journeyAutoPaused || !hasPreciseLocationPermission(this)
+                || candidate == null || !candidate.hasAccuracy() || candidate.getAccuracy() > JOURNEY_MAX_ACCURACY_M) return;
+        try {
+            JSONObject point = new JSONObject()
+                    .put("lat", round(candidate.getLatitude()))
+                    .put("lng", round(candidate.getLongitude()))
+                    .put("at", isoAt(candidate.getTime()))
+                    .put("accuracy", Math.round(candidate.getAccuracy()));
+            JSONObject previous = journeyPoints.length() == 0 ? null : journeyPoints.optJSONObject(journeyPoints.length() - 1);
+            if (previous != null && journeyRecording && candidate.getTime() - parseLocationTime(previous.optString("at")) >= JOURNEY_IDLE_MS) {
+                finishAutomaticJourney();
+                previous = null;
+            }
+            if (previous != null) {
+                Location prior = new Location("journey");
+                prior.setLatitude(previous.optDouble("lat"));
+                prior.setLongitude(previous.optDouble("lng"));
+                Location current = new Location("journey");
+                current.setLatitude(candidate.getLatitude());
+                current.setLongitude(candidate.getLongitude());
+                if (prior.distanceTo(current) < JOURNEY_MIN_DISTANCE_M) return;
+            }
+            if (!journeyRecording) {
+                journeyRecording = true;
+                journeyStartedAt = candidate.getTime();
+                journeyPoints = new JSONArray();
+                String clientId = "auto-" + candidate.getTime();
+                prefs(this).edit().putBoolean("journey_active", true)
+                        .putString("journey_client_id", clientId)
+                        .putLong("journey_started_at", journeyStartedAt).apply();
+                restartLocationUpdatesForJourney();
+            }
+            journeyPoints.put(point);
+            prefs(this).edit().putString("journey_points", journeyPoints.toString()).apply();
+        } catch (Exception ignored) {
+            // Un punto defectuoso no debe romper el seguimiento normal.
+        }
+    }
+
+    private void finishAutomaticJourney() {
+        if (!journeyRecording) return;
+        if (journeyPoints.length() >= 2) {
+            try {
+                JSONArray pending = new JSONArray(prefs(this).getString("journey_pending_uploads", "[]"));
+                JSONObject journey = new JSONObject();
+                journey.put("client_id", prefs(this).getString("journey_client_id", "auto-" + journeyStartedAt));
+                journey.put("points", journeyPoints);
+                pending.put(journey);
+                prefs(this).edit().putString("journey_pending_uploads", pending.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+        journeyRecording = false;
+        journeyPoints = new JSONArray();
+        prefs(this).edit().putBoolean("journey_active", false)
+                .remove("journey_client_id").remove("journey_started_at").remove("journey_points").apply();
+        restartLocationUpdatesForJourney();
+        schedulePublish(0L);
+    }
+
+    private void restoreJourneyState() {
+        SharedPreferences prefs = prefs(this);
+        if (!prefs.getBoolean("journey_active", false)) return;
+        journeyRecording = true;
+        journeyStartedAt = prefs.getLong("journey_started_at", 0L);
+        try { journeyPoints = new JSONArray(prefs.getString("journey_points", "[]")); }
+        catch (Exception ignored) { journeyPoints = new JSONArray(); }
     }
 
     private void registerDeviceObservers() {
@@ -833,6 +998,7 @@ public class DeviceStatusService extends Service {
     private String publish() {
         Config config = readConfig(this);
         if (config == null) return "session";
+        uploadPendingJourneys(config);
         if (prefs(this).getBoolean("battery_paused", false)) {
             // Keep sharing battery/connectivity while paused, without claiming a
             // fresh GPS fix or triggering a geofence event from an old position.
@@ -871,6 +1037,54 @@ public class DeviceStatusService extends Service {
             if (observed != null && canPublish(config)) updateNotification(observed, result);
         });
         return error;
+    }
+
+    private void uploadPendingJourneys(Config config) {
+        if (config.apiOrigin().isEmpty() || !canPublish(config) || !isOnline(networkCapabilities(this))) return;
+        SharedPreferences prefs = prefs(this);
+        JSONArray pending;
+        try { pending = new JSONArray(prefs.getString("journey_pending_uploads", "[]")); }
+        catch (Exception ignored) { pending = new JSONArray(); }
+        if (pending.length() == 0) return;
+        JSONArray remaining = new JSONArray();
+        for (int index = 0; index < pending.length(); index += 1) {
+            JSONObject item = pending.optJSONObject(index);
+            if (item == null) continue;
+            try {
+                Session session = readSession(prefs);
+                int status = postAutomaticJourney(config, session, item);
+                if (status == 401) {
+                    Session renewed = renewSession(config, session.accessToken());
+                    if (renewed != null) status = postAutomaticJourney(config, renewed, item);
+                }
+                if (status < 200 || status >= 300) remaining.put(item);
+            } catch (Exception ignored) {
+                remaining.put(item);
+            }
+        }
+        prefs.edit().putString("journey_pending_uploads", remaining.toString()).apply();
+    }
+
+    private int postAutomaticJourney(Config config, Session session, JSONObject item) throws Exception {
+        if (!canPublish(config)) return -1;
+        String base = config.apiOrigin().replaceAll("/+$", "");
+        HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/journeys").openConnection();
+        try {
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(12_000);
+            conn.setReadTimeout(12_000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Authorization", "Bearer " + session.accessToken());
+            conn.setRequestProperty("Content-Type", "application/json");
+            JSONObject body = new JSONObject().put("action", "share")
+                    .put("client_id", item.optString("client_id", ""))
+                    .put("points", item.optJSONArray("points"));
+            writeBody(conn, body);
+            return conn.getResponseCode();
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private boolean canPublish(Config config) {

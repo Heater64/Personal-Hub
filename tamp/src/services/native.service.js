@@ -344,7 +344,8 @@ function isImmediatePartnerPush(notification) {
   const tag = notification?.data?.tag || '';
   const type = notification?.data?.type || '';
   return tag === 'admin-mood' || tag === 'admin-mood-bad'
-    || type === 'battery_low' || type === 'place_arrival' || type === 'place_departure';
+    || type === 'battery_low' || type === 'place_arrival' || type === 'place_departure'
+    || type === 'journey_shared';
 }
 
 async function showNativeNotification(notification) {

@@ -371,6 +371,62 @@ export async function disableBackgroundTracking() {
   return true;
 }
 
+/** Inicia un recorrido voluntario usando el mismo servicio foreground. */
+export async function startJourneyRecording(clientId = '') {
+  const api = plugin();
+  if (!isNative() || !api?.startJourney) return { ok: false, reason: 'web' };
+  const current = getDeviceStatus();
+  if (current.background.locationPrecision !== 'precise') return { ok: false, reason: 'precise-location-required' };
+  if (!current.background.running) {
+    const started = await enableBackgroundTracking();
+    if (!started.ok) return started;
+  }
+  try {
+    const result = await api.startJourney({
+      clientId: String(clientId || globalThis.crypto?.randomUUID?.() || `journey-${Date.now()}`),
+    });
+    if (result?.lastError) return { ok: false, reason: result.lastError, ...result };
+    return { ok: true, ...result };
+  } catch {
+    return { ok: false, reason: 'native-error' };
+  }
+}
+
+export async function stopJourneyRecording() {
+  const api = plugin();
+  if (!isNative() || !api?.stopJourney) return { ok: false, reason: 'web' };
+  try { return { ok: true, ...(await api.stopJourney()) }; }
+  catch { return { ok: false, reason: 'native-error' }; }
+}
+
+export async function discardJourneyRecording() {
+  const api = plugin();
+  if (!isNative() || !api?.discardJourney) return false;
+  try { await api.discardJourney(); return true; }
+  catch { return false; }
+}
+
+export async function readJourneyRecording() {
+  const api = plugin();
+  if (!isNative() || !api?.journeyStatus) return null;
+  try { return await api.journeyStatus(); }
+  catch { return null; }
+}
+
+export async function readAutomaticJourneyStatus() {
+  const api = plugin();
+  if (!isNative() || !api?.journeyAutoStatus) return null;
+  try { return await api.journeyAutoStatus(); }
+  catch { return null; }
+}
+
+export async function pauseAutomaticJourneys(paused = true) {
+  const api = plugin();
+  if (!isNative() || !api?.pauseJourneyAuto) return { ok: false, reason: 'web' };
+  try { return { ok: true, ...(await api.pauseJourneyAuto({ paused })) }; }
+  catch { return { ok: false, reason: 'native-error' }; }
+}
+
 /**
  * Tras iniciar sesión: si el usuario ya lo había activado, se refrescan las
  * credenciales para que el servicio pueda seguir enviando (Android reinicia
