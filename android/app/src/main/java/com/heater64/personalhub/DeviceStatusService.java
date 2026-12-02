@@ -354,7 +354,7 @@ public class DeviceStatusService extends Service {
 
     private static void clearSnapshot(SharedPreferences.Editor edit) {
         edit.remove("last_data").remove("last_at").remove("last_sent_at")
-                .remove("last_attempt_at").remove("last_error");
+                .remove("last_attempt_at").remove("last_error").remove("partner_data");
     }
 
     @Override
@@ -1020,6 +1020,7 @@ public class DeviceStatusService extends Service {
             // No sustituir una posición publicada por un envío que solo contiene batería.
             else if (!data.has("location_at")) error = "waiting-location";
             else error = upsert(data, config);
+            if (data.optBoolean("online")) refreshPartnerData(config);
         } catch (Exception err) {
             Log.w(TAG, "No se pudo sincronizar el dispositivo", err);
             error = "upload-failed";
@@ -1037,6 +1038,54 @@ public class DeviceStatusService extends Service {
             if (observed != null && canPublish(config)) updateNotification(observed, result);
         });
         return error;
+    }
+
+    private void refreshPartnerData(Config config) {
+        if (config.coupleId().isEmpty() || config.url().isEmpty() || !canPublish(config)) return;
+        try {
+            Session session = readSession(prefs(this));
+            PartnerDataResponse response = fetchPartnerData(config, session);
+            if (response.status() == 401) {
+                Session renewed = renewSession(config, session.accessToken());
+                if (shouldRetryLocationUpdate(response.status(), session, renewed)) {
+                    response = fetchPartnerData(config, renewed);
+                }
+            }
+            if (response.status() >= 200 && response.status() < 300 && response.data() != null
+                    && canPublish(config)) {
+                prefs(this).edit().putString("partner_data", response.data().toString()).apply();
+            }
+        } catch (Exception err) {
+            Log.w(TAG, "No se pudo actualizar la batería compartida de la pareja", err);
+        }
+    }
+
+    private PartnerDataResponse fetchPartnerData(Config config, Session session) throws Exception {
+        String path = "/rest/v1/couple_locations?select=user_id,data,sent_at,location_at&couple_id=eq."
+                + config.coupleId() + "&user_id=neq." + config.userId() + "&limit=1";
+        HttpURLConnection conn = (HttpURLConnection) new URL(config.url() + path).openConnection();
+        try {
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(12_000);
+            conn.setReadTimeout(12_000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("apikey", config.anonKey());
+            conn.setRequestProperty("Authorization", "Bearer " + session.accessToken());
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) return new PartnerDataResponse(status, null);
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            JSONArray rows = new JSONArray(body.toString());
+            if (rows.length() == 0) return new PartnerDataResponse(status, null);
+            JSONObject row = rows.optJSONObject(0);
+            return new PartnerDataResponse(status, row == null ? null : row.optJSONObject("data"));
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private void uploadPendingJourneys(Config config) {
@@ -1098,6 +1147,8 @@ public class DeviceStatusService extends Service {
     record Session(String accessToken, String refreshToken, long expiresAt) {}
 
     record BatteryAlertResponse(int status, int sent) {}
+
+    record PartnerDataResponse(int status, JSONObject data) {}
 
     record Config(String url, String apiOrigin, String anonKey, String userId, String coupleId, boolean isAdmin,
                   String name, String avatar, Session session, long generation, JSONObject previous) {
@@ -1391,19 +1442,31 @@ public class DeviceStatusService extends Service {
     }
 
     private void updateNotification(JSONObject data, String error) {
-        int level = batteryLevel >= 0 ? batteryLevel : data.optInt("battery", -1);
+        JSONObject partnerData = null;
+        try { partnerData = new JSONObject(prefs(this).getString("partner_data", "{}")); }
+        catch (Exception ignored) { }
+        int partnerLevel = partnerBatteryLevel(partnerData);
+        int level = partnerLevel >= 0 ? partnerLevel : batteryLevel >= 0 ? batteryLevel : data.optInt("battery", -1);
         boolean batteryPaused = prefs(this).getBoolean("battery_paused", false);
         String text = batteryPaused && level >= 0
                 ? getString(R.string.notification_status_location_paused, level)
                 : level >= 0
                     ? getString(R.string.notification_status_battery, level)
                 : getString(R.string.notification_status_title);
-        if (data.optBoolean("charging")) text += " · " + getString(R.string.notification_status_charging);
+        if (partnerLevel >= 0 ? partnerData.optBoolean("charging") : data.optBoolean("charging")) {
+            text += " · " + getString(R.string.notification_status_charging);
+        }
         if ("offline".equals(error)) text += " · Sin conexión";
         else if ("waiting-location".equals(error)) text += " · Buscando ubicación";
         else if (!error.isEmpty()) text += " · Sin sincronizar";
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification(text));
+    }
+
+    static int partnerBatteryLevel(JSONObject partnerData) {
+        if (partnerData == null || !partnerData.has("battery")) return -1;
+        int level = partnerData.optInt("battery", -1);
+        return level >= 0 && level <= 100 ? level : -1;
     }
 
     private static SimpleDateFormat isoFormat() {

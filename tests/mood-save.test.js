@@ -10,6 +10,17 @@ const storeSource = (await readFile(new URL('../tamp/src/stores/mood.store.js', 
   .replace(/^export \{.*\};$/gm, '')
   .replace('export const moodStore', 'const moodStore');
 
+test('the feelings palette includes the couple-specific states', () => {
+  assert.deepEqual(
+    moods.MOODS.filter(mood => ['te-amo', 'quesito', 'yets'].includes(mood.id)),
+    [
+      { id: 'te-amo', label: 'Te amo', emoji: '🤍👑', score: 4 },
+      { id: 'quesito', label: 'Eres un quesito', emoji: '🧀', score: 4 },
+      { id: 'yets', label: 'yets', emoji: '✨', score: 4 },
+    ],
+  );
+});
+
 function setup({ fail = false, current = null } = {}) {
   const storage = new Map();
   if (current) storage.set('moodStates', JSON.stringify([current]));

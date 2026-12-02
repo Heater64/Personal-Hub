@@ -559,7 +559,7 @@ function todayScheduleCard() {
   const today = todayISO();
   const items = sharedTodaySchedules.flatMap(row => occurrencesForRange(row, today, today));
   const first = items.sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
-  return `<button class="home-schedule-card" type="button" data-route="/calendario"><span class="home-schedule-card__icon">${icon('clock', 20)}</span><span><span class="home-schedule-card__eyebrow">Vuestro día</span><strong>${first ? escapeHtml(first.title) : 'Consulta vuestros horarios'}</strong><small>${first ? `${escapeHtml(first.start_time.slice(0, 5))}–${escapeHtml(first.end_time.slice(0, 5))}` : 'Horarios y disponibilidad compartida'}</small></span>${icon('chev', 18)}</button>`;
+  return `<button class="home-schedule-card" type="button" data-route="/calendario"><span class="home-schedule-card__icon">${icon('clock', 20)}</span><span><span class="home-schedule-card__eyebrow">Nuestro día</span><strong>${first ? escapeHtml(first.title) : 'Consulta vuestros horarios'}</strong><small>${first ? `${escapeHtml(first.start_time.slice(0, 5))}–${escapeHtml(first.end_time.slice(0, 5))}` : 'Horarios y disponibilidad compartida'}</small></span>${icon('chev', 18)}</button>`;
 }
 
 function loadTodaySchedules() {

@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { getUserId, getUserPref, setUserPref } from '../utils/userStorage.js';
-import { normalizeScheduleInput } from '../utils/schedules.js';
+import { normalizeScheduleInput, visibleScheduleRow } from '../utils/schedules.js';
 
 const CACHE = 'schedules.cache';
 const QUEUE = 'schedules.queue';
@@ -28,12 +28,34 @@ export const DEFAULT_SCHEDULE_CATEGORIES = Object.freeze([
 ]);
 
 export function cachedSchedules() { return read(CACHE, []); }
+function pendingCachedSchedules() {
+  return cachedSchedules().filter(row => row?.offline_pending || String(row?.id || '').startsWith('local-'));
+}
 
 export async function listSchedules() {
+  await flushScheduleQueue();
   const { data, error } = await supabase.rpc('visible_schedule_items');
-  if (error) return { schedules: cachedSchedules(), offline: true, error };
-  write(CACHE, data || []);
-  return { schedules: data || [], offline: false };
+  if (error) {
+    // Compatible fallback while the RPC is not deployed yet. RLS still
+    // decides which rows the current account may read.
+    const direct = await supabase.from('schedules').select('*').is('removed_at', null).order('starts_on').order('start_time');
+    if (!direct.error) {
+      const viewerId = getUserId() || (await supabase.auth.getUser()).data?.user?.id;
+      const schedules = (direct.data || []).map(row => visibleScheduleRow(row, viewerId)).filter(Boolean);
+      const pending = pendingCachedSchedules();
+      if (!schedules.length && pending.length) return { schedules: pending, offline: true, fallback: true, error };
+      const merged = [...schedules, ...pending.filter(local => !schedules.some(remote => remote.id === local.id))];
+      write(CACHE, merged);
+      return { schedules: merged, offline: false, fallback: true, error };
+    }
+    return { schedules: cachedSchedules(), offline: true, error: direct.error || error };
+  }
+  const remote = data || [];
+  const pending = pendingCachedSchedules();
+  if (!remote.length && pending.length) return { schedules: pending, offline: true, error: new Error('El servidor devolvió un horario vacío mientras había cambios pendientes.') };
+  const schedules = [...remote, ...pending.filter(local => !remote.some(item => item.id === local.id))];
+  write(CACHE, schedules);
+  return { schedules, offline: false };
 }
 
 export async function listCategories() {
@@ -68,10 +90,11 @@ export async function saveSchedule(input, original = null) {
     write(CACHE, cachedSchedules().filter(item => item.id !== original?.id && item.id !== data.id).concat(data));
     return { schedule: data, offline: false };
   }
+  const authorId = (await supabase.auth.getUser()).data?.user?.id || getUserId() || null;
   const local = {
     ...values,
     id: original?.id || localId(),
-    author_id: original?.author_id || getUserId(),
+    author_id: original?.author_id || authorId,
     created_at: original?.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
     offline_pending: true,
@@ -79,6 +102,10 @@ export async function saveSchedule(input, original = null) {
   queue({ op: original ? 'update' : 'create', id: local.id, values: local });
   write(CACHE, cachedSchedules().filter(item => item.id !== local.id).concat(local));
   return { schedule: local, offline: true, error };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { void flushScheduleQueue(); });
 }
 
 export async function removeSchedule(schedule) {

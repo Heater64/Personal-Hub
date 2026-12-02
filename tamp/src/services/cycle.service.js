@@ -251,14 +251,10 @@ export async function saveLog(log = {}) {
     : supabase.from(TABLES.logs).insert(payload);
   let { data, error } = await query.select().maybeSingle();
 
-  // Compatibilidad mientras la migración 051 no esté aplicada: el esquema
-  // antiguo solo admite una fila por día y conserva el comportamiento previo.
+  // No hacemos fallback a upsert: con la migración 051 pendiente, ese
+  // comportamiento volvería a sobrescribir el registro anterior del día.
   if (error?.code === '23505' && !log.id) {
-    ({ data, error } = await supabase
-      .from(TABLES.logs)
-      .upsert(payload, { onConflict: 'user_id,log_date' })
-      .select()
-      .maybeSingle());
+    throw new CycleError('La base de datos aún no permite varios registros del mismo día. Aplica la migración 051.');
   }
   if (error) throw translate(error, 'No se pudo guardar el registro.');
 
@@ -410,14 +406,14 @@ export async function dismissSleepCheckin(logDate) {
   return { synced: true };
 }
 
-export async function deleteLog(log_date) {
+export async function deleteLog(id) {
   const user_id = requireUser();
-  const date = cleanDate(log_date);
-  const isId = typeof log_date === 'string' && !date;
-  if (!date && !isId) throw new CycleError('Fecha no válida.');
-  let query = supabase.from(TABLES.logs).delete().eq('user_id', user_id);
-  query = isId ? query.eq('id', log_date) : query.eq('log_date', date);
-  const { error } = await query;
+  if (!id || typeof id !== 'string') throw new CycleError('Registro no válido.');
+  const { error } = await supabase
+    .from(TABLES.logs)
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user_id);
   if (error) throw translate(error, 'No se pudo eliminar el registro.');
 }
 

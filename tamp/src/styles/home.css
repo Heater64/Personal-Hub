@@ -1129,8 +1129,8 @@
 @media (min-width: 768px) {
   .home-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 240px));
-    justify-content: start;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    justify-content: stretch;
     overflow: visible;
     padding: 0;
   }
@@ -1329,7 +1329,10 @@
   line-height: 18px;
   font-weight: 600;
   color: var(--text);
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ==========================================

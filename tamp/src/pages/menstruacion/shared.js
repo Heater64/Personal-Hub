@@ -32,6 +32,17 @@ export function symptomChip(id) {
   return { emoji: item.emoji || '✳️', label: item.label };
 }
 
+/** Devuelve el último registro cuando una fecha tiene varias entradas. */
+export function latestLogForDate(logs = [], date) {
+  return logs
+    .filter(log => log?.log_date === date)
+    .toSorted((a, b) => {
+      const created = String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      if (created !== 0) return created;
+      return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+    })[0] || null;
+}
+
 /** Título de sección con su emoji, igual en todas las vistas del módulo. */
 export function sectionTitle(emoji, text) {
   return `<h2 class="section-title cy-section-title"><span aria-hidden="true">${emoji}</span> ${escapeHtml(text)}</h2>`;

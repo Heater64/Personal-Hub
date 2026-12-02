@@ -23,10 +23,11 @@ import {
 } from '../../data/cycle.data.js';
 import { cycleDayFor } from '../../utils/cycleMath.js';
 import * as cycleService from '../../services/cycle.service.js';
-import { buildDayIndex, fmtDay, fmtLong, badge } from './shared.js';
+import { buildDayIndex, fmtDay, fmtLong, latestLogForDate, badge } from './shared.js';
 
 function findLog(ctx, date, id = null) {
-  return (ctx.data?.logs || []).find(log => id ? log.id === id : log.log_date === date) || null;
+  const logs = ctx.data?.logs || [];
+  return (id ? logs.find(log => log.id === id) : latestLogForDate(logs, date)) || null;
 }
 
 /* ==========================================
@@ -345,7 +346,7 @@ export function wireLogForm(form, ctx, { onSaved } = {}) {
       symptoms: [...new Set(selectedSymptoms)],
       // El ánimo se registra en Sentimientos; aquí se conserva lo que ya
       // hubiera apuntado antes, sin pedirlo otra vez.
-      mood: findLog(ctx, date)?.mood || [],
+      mood: findLog(ctx, date, form.querySelector('[name="log_id"]')?.value || null)?.mood || [],
       energy: valueOf('energy'),
       sleep_quality: form.querySelector('[name="sleep_quality"]')?.value || null,
       notes: form.querySelector('[name="notes"]')?.value || '',
@@ -402,7 +403,7 @@ export function openLogSheet(ctx, date, logId = null) {
         confirmSheet({
           title: 'Eliminar registro',
           message: `Se borrará todo lo registrado el ${fmtLong(date)}. Esta acción no se puede deshacer.`,
-          onConfirm: () => cycleService.deleteLog(log.id || date),
+          onConfirm: () => cycleService.deleteLog(log.id),
         });
       });
       wrap.append(remove);
@@ -548,7 +549,7 @@ export function openDaySheet(ctx, date) {
       confirmSheet({
         title: 'Eliminar registro',
         message: `Se borrará lo registrado el ${fmtLong(date)}. Esta acción no se puede deshacer.`,
-        onConfirm: () => cycleService.deleteLog(log.id || date),
+        onConfirm: () => cycleService.deleteLog(log.id),
       });
     });
 

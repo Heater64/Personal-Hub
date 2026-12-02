@@ -5,15 +5,21 @@
 
 import { escapeHtml } from '../../utils/escape.js';
 import { icon } from '../../components/ui.js';
-import { badge, fmtDay, fmtLong, logChips, chipsHTML, metricsHTML, sectionTitle } from './shared.js';
-import { renderLogForm, wireLogForm } from './sheets.js';
+import { badge, fmtDay, fmtLong, latestLogForDate, logChips, chipsHTML, metricsHTML, sectionTitle } from './shared.js';
+import { confirmSheet, renderLogForm, wireLogForm } from './sheets.js';
+import * as cycleService from '../../services/cycle.service.js';
+
+function logTime(log) {
+  if (!log?.created_at) return '';
+  return new Date(log.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
 
 export function renderLog(ctx) {
   const date = ctx.ui.logDate || ctx.today;
   const allLogs = ctx.data?.logs || [];
   const log = ctx.ui.newLog
     ? null
-    : (ctx.ui.logId ? allLogs.find(item => item.id === ctx.ui.logId) : allLogs.find(item => item.log_date === date)) || null;
+    : (ctx.ui.logId ? allLogs.find(item => item.id === ctx.ui.logId) : latestLogForDate(allLogs, date)) || null;
   const esHoy = date === ctx.today;
   const recent = (ctx.data?.logs || [])
     .toSorted((a, b) => b.log_date.localeCompare(a.log_date))
@@ -37,6 +43,7 @@ export function renderLog(ctx) {
       </label>
 
       ${renderLogForm(date, log, { focus: ctx.ui.focus })}
+      ${log && !ctx.ui.newLog ? `<button type="button" class="cy-danger-link" data-delete-current-log>${icon('trash', 16)} Eliminar este registro</button>` : ''}
     </section>
 
     <section class="cy-section">
@@ -49,15 +56,16 @@ export function renderLog(ctx) {
           ? `<ul class="cy-recent">${recent
               .map(
                 item => `
-            <li><button type="button" class="cy-recent-item" data-open-log="${item.log_date}"${item.id ? ` data-open-log-id="${escapeHtml(item.id)}"` : ''}>
+            <li class="cy-recent-row"><button type="button" class="cy-recent-item" data-open-log="${item.log_date}"${item.id ? ` data-open-log-id="${escapeHtml(item.id)}"` : ''}>
               <span class="cy-recent-dot" aria-hidden="true"></span>
               <span class="cy-recent-body">
                 <span class="cy-recent-date">${escapeHtml(fmtDay(item.log_date))}</span>
                 <span class="cy-chips">${chipsHTML(logChips(item))}</span>
                 ${metricsHTML(item)}
+                ${logTime(item) ? `<span class="cy-recent-time">${escapeHtml(logTime(item))}</span>` : ''}
               </span>
               <span class="cy-recent-chev" aria-hidden="true">${icon('chev', 16)}</span>
-            </button></li>`
+            </button>${item.id ? `<button type="button" class="cy-recent-delete" data-delete-recent-log="${escapeHtml(item.id)}" aria-label="Eliminar registro del ${escapeHtml(fmtDay(item.log_date))}">${icon('trash', 16)}</button>` : ''}</li>`
               )
               .join('')}</ul>`
           : '<p class="cy-empty-note">Todavía no has registrado ningún síntoma.</p>'
@@ -99,6 +107,27 @@ export function bindLog(root, ctx) {
     ctx.ui.newLog = true;
     ctx.ui.logId = null;
     ctx.repaint();
+  });
+
+  root.querySelector('[data-delete-current-log]')?.addEventListener('click', () => {
+    const id = ctx.ui.logId || latestLogForDate(ctx.data?.logs || [], ctx.ui.logDate)?.id;
+    if (!id) return;
+    confirmSheet({
+      title: 'Eliminar registro',
+      message: `Se borrará solo este registro del ${fmtLong(ctx.ui.logDate)}. Los demás registros de ese día se conservarán.`,
+      onConfirm: () => cycleService.deleteLog(id),
+    });
+  });
+
+  root.querySelectorAll('[data-delete-recent-log]').forEach(button => {
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      confirmSheet({
+        title: 'Eliminar registro',
+        message: 'Se borrará solo este registro. Los demás registros del mismo día se conservarán.',
+        onConfirm: () => cycleService.deleteLog(button.dataset.deleteRecentLog),
+      });
+    });
   });
 
   root.querySelectorAll('[data-open-log]').forEach(btn => {

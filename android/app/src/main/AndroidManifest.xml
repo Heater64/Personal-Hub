@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Permisos del mapa y del servicio opcional de ubicación compartida. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -26,9 +24,9 @@
         android:theme="@style/AppTheme">
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="@string/default_notification_channel_id" />
-        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
-            tools:node="remove" />
+            android:value="@string/default_notification_channel_id"
+        />
+        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />
         <service android:name=".WidgetMessagingService" android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -86,9 +84,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-                        <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_distance_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_distance_info" />
         </receiver>
 
         <!-- Distancia, versión rectangular (4×2). -->
@@ -99,9 +95,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_distance_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_distance_rect_info" />
         </receiver>
 
         <!-- Días juntos, versión rectangular (4×2): mismo dato, otra
@@ -113,9 +107,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_days_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_days_rect_info" />
         </receiver>
 
         <!-- Versiones pequeñas: mismo diseño, otra talla mínima. -->
@@ -126,9 +118,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_days_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_days_compact_info" />
         </receiver>
 
         <receiver
@@ -138,9 +128,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_distance_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_distance_compact_info" />
         </receiver>
 
         <!-- Cuenta atrás para la próxima fecha del panel. -->
@@ -151,9 +139,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_countdown_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_countdown_info" />
         </receiver>
 
         <receiver
@@ -163,9 +149,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_countdown_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_countdown_rect_info" />
         </receiver>
 
         <receiver
@@ -177,7 +161,8 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_countdown_compact_info" />
+                android:resource="@xml/widget_countdown_compact_info"
+            />
         </receiver>
 
         <!-- Estado de ánimo de hoy. -->
@@ -188,9 +173,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_mood_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mood_info" />
         </receiver>
 
         <receiver
@@ -200,9 +183,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_mood_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mood_rect_info" />
         </receiver>
 
         <receiver
@@ -212,9 +193,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_mood_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mood_compact_info" />
         </receiver>
 
         <!-- Estado del móvil en segundo plano. El tipo «location» es el que
@@ -222,7 +201,8 @@
         <service
             android:name=".DeviceStatusService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location"
+        />
 
         <!-- Elegir qué fechas enseña la cuenta atrás. Android la abre al
              colocar el widget (android:configure en su ficha) con el id de
@@ -245,9 +225,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_cycle_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cycle_info" />
         </receiver>
         <receiver
             android:name=".CycleRectWidgetProvider"
@@ -256,9 +234,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_cycle_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cycle_rect_info" />
         </receiver>
         <receiver
             android:name=".CycleCompactWidgetProvider"
@@ -267,9 +243,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_cycle_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cycle_compact_info" />
         </receiver>
 
         <!-- Seguir viendo -->
@@ -280,9 +254,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_watching_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_watching_info" />
         </receiver>
         <receiver
             android:name=".WatchingRectWidgetProvider"
@@ -291,9 +263,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_watching_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_watching_rect_info" />
         </receiver>
         <receiver
             android:name=".WatchingCompactWidgetProvider"
@@ -302,9 +272,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_watching_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_watching_compact_info" />
         </receiver>
 
         <!-- Sorpresas -->
@@ -315,9 +283,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_gifts_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_gifts_info" />
         </receiver>
         <receiver
             android:name=".GiftsRectWidgetProvider"
@@ -326,9 +292,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_gifts_rect_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_gifts_rect_info" />
         </receiver>
         <receiver
             android:name=".GiftsCompactWidgetProvider"
@@ -337,18 +301,13 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_gifts_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_gifts_compact_info" />
         </receiver>
 
         <!-- Cambio de día/hora/huso/idioma: los widgets recalculan «hoy»,
              «ayer» y los días que faltan sin esperar a que se abra la app.
              exported=false: solo el sistema puede enviar estos avisos. -->
-        <receiver
-            android:name=".WidgetDayChangeReceiver"
-            android:enabled="true"
-            android:exported="false">
+        <receiver android:name=".WidgetDayChangeReceiver" android:enabled="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
@@ -358,10 +317,7 @@
         </receiver>
 
         <!-- Tras reiniciar o actualizar la app se retoma el seguimiento activo. -->
-        <receiver
-            android:name=".BootReceiver"
-            android:enabled="true"
-            android:exported="true">
+        <receiver android:name=".BootReceiver" android:enabled="true" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -384,9 +340,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_reason_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_reason_info" />
         </receiver>
         <receiver
             android:name=".ReasonCompactWidgetProvider"
@@ -395,9 +349,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_reason_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_reason_compact_info" />
         </receiver>
         <receiver
             android:name=".OpenWhenRectWidgetProvider"
@@ -406,9 +358,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_openwhen_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_openwhen_info" />
         </receiver>
         <receiver
             android:name=".OpenWhenCompactWidgetProvider"
@@ -417,9 +367,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_openwhen_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_openwhen_compact_info" />
         </receiver>
         <receiver
             android:name=".StreakRectWidgetProvider"
@@ -428,9 +376,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_streak_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_streak_info" />
         </receiver>
         <receiver
             android:name=".StreakCompactWidgetProvider"
@@ -439,10 +385,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_streak_compact_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_streak_compact_info" />
         </receiver>
     </application>
-
 </manifest>

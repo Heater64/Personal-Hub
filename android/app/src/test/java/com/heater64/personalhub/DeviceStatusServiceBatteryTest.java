@@ -292,6 +292,29 @@ public class DeviceStatusServiceBatteryTest {
     }
 
     @Test
+    public void foregroundNotificationShowsThePartnersBatteryInsteadOfThisDevicesBattery() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        DeviceStatusService.prefs(context).edit().clear()
+                .putString("partner_data", new JSONObject().put("battery", 72).put("charging", true).toString())
+                .commit();
+        ServiceController<DeviceStatusService> controller = Robolectric
+                .buildService(DeviceStatusService.class)
+                .create();
+        DeviceStatusService service = controller.get();
+        call(service, "createChannel");
+
+        call(service, "updateNotification", new Class<?>[] { JSONObject.class, String.class },
+                new JSONObject().put("battery", 31).put("charging", false), "");
+
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        Notification notification = Shadows.shadowOf(manager).getAllNotifications().get(0);
+        assertEquals("72% · cargando", notification.extras.getString(Notification.EXTRA_TEXT));
+
+        call(service, "shutdown");
+        controller.destroy();
+    }
+
+    @Test
     public void locationRegistrationIsIdempotent() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(

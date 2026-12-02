@@ -458,7 +458,7 @@ export function OpenWhenPage(router) {
       : '';
 
     return `
-      <header class="ow-subhead"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><span class="ow-subhead__icon ow-cat--${cat.id}">${cat.emoji}</span><div><h1>${escapeHtml(cat.title)}</h1><p>${plural(all.length, 'carta', 'cartas')} · ${plural(newOf(catId).length, 'sin abrir', 'sin abrir')}</p></div>${adminBtn}</header>
+      <header class="ow-subhead ow-subhead--category"><button class="ow-back" data-back aria-label="Volver">${icon('chev', 18)}</button><span class="ow-subhead__icon ow-cat--${cat.id}">${cat.emoji}</span><div><h1>${escapeHtml(cat.title)}</h1><p>${plural(all.length, 'carta', 'cartas')} · ${plural(newOf(catId).length, 'sin abrir', 'sin abrir')}</p></div>${adminBtn}</header>
       <p class="ow-category-intro">${escapeHtml(cat.tagline || '')}</p>
       <div class="ow-filters" role="group" aria-label="Filtrar cartas">
         ${[['all','Todas'],['new','Sin abrir'],['read','Leídas']].map(([value,label]) => `<button type="button" data-filter="${value}" aria-pressed="${categoryFilter === value}">${label}<span>${value === 'all' ? all.length : value === 'new' ? all.filter(isNew).length : all.filter(l => !isNew(l)).length}</span></button>`).join('')}
@@ -611,7 +611,7 @@ export function OpenWhenPage(router) {
     const gate = page.querySelector('.ow-open-gate');
     gate?.classList.add('is-opening');
     if (skipAnimation || window.matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
-    else openingTimer = window.setTimeout(() => { openingTimer = 0; finish(); }, 360);
+    else openingTimer = window.setTimeout(() => { openingTimer = 0; finish(); }, 700);
   }
 
   function goToCategory(catId) {

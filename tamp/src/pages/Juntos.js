@@ -165,7 +165,6 @@ export function JuntosPage(router) {
         <span class="juntos__photo"></span>
         <span class="juntos__shade"></span>
         <span class="juntos__glow juntos__glow--a"></span>
-        <span class="juntos__glow juntos__glow--b"></span>
         <span class="juntos__glow juntos__glow--c"></span>
       </div>
 
@@ -344,7 +343,12 @@ export function JuntosPage(router) {
   // Las fechas reales llegan de Supabase: si el aniversario cambió en el panel,
   // esta pantalla tiene que decir lo mismo que la portada.
   loadSpecialDates()
-    .then(() => render())
+    .then(() => {
+      render();
+      // `render()` reconstruye las capas del fondo; vuelve a pintarlas después
+      // para que una respuesta lenta de fechas no oculte la foto cargada.
+      void recargarFotos();
+    })
     .catch(() => {});
 
   page.addEventListener('click', event => {

@@ -246,6 +246,12 @@
   flex-direction: column;
   gap: 6px;
 }
+.menstruacion-page .cy-recent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 6px;
+}
 .menstruacion-page .cy-recent-item {
   width: 100%;
   display: flex;
@@ -261,6 +267,27 @@
   transition:
     border-color var(--dur-fast, 0.15s) ease,
     transform var(--dur-fast, 0.15s) ease;
+}
+.menstruacion-page .cy-recent-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--danger, #c9534b) 30%, transparent);
+  border-radius: var(--r-md, 16px);
+  background: color-mix(in srgb, var(--danger, #c9534b) 8%, transparent);
+  color: var(--danger, #c9534b);
+  cursor: pointer;
+}
+.menstruacion-page .cy-recent-delete:hover {
+  background: color-mix(in srgb, var(--danger, #c9534b) 18%, transparent);
+}
+.menstruacion-page .cy-recent-delete:focus-visible {
+  outline: 2px solid var(--cy-coral);
+  outline-offset: 2px;
 }
 .menstruacion-page .cy-recent-item:hover {
   border-color: color-mix(in srgb, var(--cy-coral) 45%, transparent);

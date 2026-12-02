@@ -862,9 +862,10 @@ test('el catálogo de ánimos es el nuevo y el histórico conserva el antiguo', 
   // Catálogo largo: lo que aparece al abrir «Otras», en el orden pedido.
   assert.deepEqual(PALETTE_MOODS.map(m => m.id), [
     'bien', 'emocionada', 'decepcionada', 'molesta', 'miedo', 'asustada',
-    'dolor', 'nauseas', 'cansada', 'estresada', 'enferma', 'muyfeliz'
+    'dolor', 'nauseas', 'cansada', 'estresada', 'enferma', 'muyfeliz',
+    'te-amo', 'quesito', 'yets'
   ]);
-  assert.deepEqual(PALETTE_MOODS.map(m => m.emoji), ['😊', '🤩', '😔', '😤', '👻', '😰', '🤕', '🤢', '😴', '🫩', '🤧', '🥳']);
+  assert.deepEqual(PALETTE_MOODS.map(m => m.emoji), ['😊', '🤩', '😔', '😤', '👻', '😰', '🤕', '🤢', '😴', '🫩', '🤧', '🥳', '🤍👑', '🧀', '✨']);
   assert.equal(resolveMood({ mood: 'triste', emoji: '🥹' }).emoji, '🥺', 'los registros históricos muestran el emoji nuevo');
 
   // Escala 0..4 (4 = mejor) para que las medias sigan siendo comparables.

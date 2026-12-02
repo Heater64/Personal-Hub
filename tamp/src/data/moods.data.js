@@ -50,7 +50,10 @@ export const MOODS = [
   { id: 'cansada',      label: 'Cansada',         emoji: '😴', score: 2 },
   { id: 'estresada',    label: 'Estresada',       emoji: '🫩', score: 0 },
   { id: 'enferma',      label: 'Enferma',         emoji: '🤧', score: 1 },
-  { id: 'muyfeliz',     label: 'MUUUY FELIZ',     emoji: '🥳', score: 4 }
+  { id: 'muyfeliz',     label: 'MUUUY FELIZ',     emoji: '🥳', score: 4 },
+  { id: 'te-amo',       label: 'Te amo',          emoji: '🤍👑', score: 4 },
+  { id: 'quesito',      label: 'Eres un quesito', emoji: '🧀', score: 4 },
+  { id: 'yets',         label: 'yets',            emoji: '✨', score: 4 }
 ];
 
 /**

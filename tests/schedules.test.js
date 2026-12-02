@@ -85,11 +85,110 @@ test('importa y exporta ICS sin inventar campos', () => {
   assert.match(exportICS(parsed), /SUMMARY:Clase de matemáticas/);
 });
 
+test('el editor permite una actividad recurrente de lunes a viernes', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  assert.match(page, /value="custom"/);
+  assert.match(page, /name="recurrence_days"/);
+  assert.match(page, /data-day="\$\{index \+ 1\}"/);
+  assert.match(page, /DAY_NAMES\.map\(\(day, index\)/);
+  assert.match(page, /name="starts_on" type="date" value="\$\{monday\(todayISO\(\)\)\}"/);
+});
+
+test('el editor permite personalizar el color de la tarjeta', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  assert.match(page, /name="color"/);
+  assert.match(page, /type="color"/);
+});
+
+test('horarios ofrece una vista completa accesible y reversible', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  const styles = await readFile(path.join(root, 'tamp', 'src', 'styles', 'schedules.css'), 'utf8');
+  assert.match(page, /data-schedule-full-view/);
+  assert.match(page, /Vista completa/);
+  assert.match(page, /schedule-full-view-label/);
+  assert.match(page, /is-full-view/);
+  assert.match(styles, /\.schedule-tabs-shell\.is-full-view/);
+  assert.match(styles, /aria-pressed="true"/);
+});
+
+test('horarios ofrece vistas de día, semana y mes y agrupa las acciones secundarias', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  const styles = await readFile(path.join(root, 'tamp', 'src', 'styles', 'schedules.css'), 'utf8');
+  assert.match(page, /data-schedule-view="day"/);
+  assert.match(page, /data-schedule-view="week"/);
+  assert.match(page, /data-schedule-view="month"/);
+  assert.match(page, /data-schedule-tools-menu/);
+  assert.match(styles, /\.schedule-month-grid/);
+  assert.match(styles, /\.schedule-tools__menu/);
+});
+
+test('la vista Día empieza en la fecha real de hoy', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  assert.match(page, /calendarView === 'day'[\s\S]{0,180}todayISO\(\)/);
+  assert.match(page, /data-week-today[\s\S]{0,180}calendarView === 'day'[\s\S]{0,80}todayISO\(\)/);
+  assert.match(page, /dayLabel[\s\S]{0,180}getUTCDay\(\)/);
+});
+
+test('la cuadrícula de horarios coloca las actividades sobre una línea temporal', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  const styles = await readFile(path.join(root, 'tamp', 'src', 'styles', 'schedules.css'), 'utf8');
+  assert.match(page, /schedule-time-gutter/);
+  assert.match(page, /schedule-day-column/);
+  assert.match(page, /--event-top/);
+  assert.match(styles, /\.schedule-grid\s*\{/);
+  assert.match(styles, /\.schedule-event\s*\{[^}]*position:\s*absolute/s);
+  assert.match(page, /schedule-day-column\$\{isToday/);
+  assert.match(styles, /\.schedule-day-column\.is-today/);
+  assert.match(page, /timelineStart/);
+  assert.match(page, /schedule-grid-hours/);
+  assert.match(styles, /--schedule-grid-hours/);
+  assert.match(page, /schedule-now-line/);
+  assert.match(styles, /\.schedule-now-line/);
+  assert.match(page, /scheduleColor/);
+  assert.match(page, /'geografia i història': 'var\(--schedule-subject-geography\)'/);
+  assert.match(page, /'tecnologia i digitalització': 'var\(--schedule-subject-technology\)'/);
+  assert.match(page, /'llengua estrangera': 'var\(--schedule-subject-english\)'/);
+  assert.match(styles, /--schedule-subject-geography:\s*#4f8edb/);
+  assert.match(styles, /--schedule-subject-technology:\s*#9a72df/);
+  assert.match(page, /sameSubject/);
+  assert.match(page, /Se aplicará a todas las tarjetas con este nombre/);
+  assert.match(page, /data-schedule-share/);
+  assert.match(page, /setShareFeedback/);
+  assert.match(page, /data-schedule-share-label/);
+  assert.match(page, /aria-busy/);
+  assert.match(page, /shouldShare/);
+  assert.match(page, /mode === 'mine' \? ownSchedule\(row\) : !ownSchedule\(row\)/);
+  assert.match(page, /schedule-parallel/);
+  assert.match(page, /data-schedule-overview/);
+  assert.match(page, /is-outside-month/);
+  assert.match(page, /renderTrack/);
+  assert.match(styles, /\.schedule-share-button\.is-shared/);
+  assert.match(styles, /\.schedule-share-button\.is-pending/);
+  assert.match(styles, /\.schedule-grid\.is-both-mode/);
+  assert.match(styles, /\.schedule-parallel/);
+  assert.match(styles, /\.schedule-overview/);
+  assert.match(styles, /\.schedule-event:focus-visible/);
+  assert.match(page, /se sincronizará con tu pareja al recuperar la conexión/);
+  assert.match(page, /value="details">Compartida con mi pareja/);
+  const service = await readFile(path.join(root, 'tamp', 'src', 'services', 'schedules.service.js'), 'utf8');
+  assert.match(service, /from\('schedules'\)\.select\('\*'\)/);
+  assert.match(service, /visibleScheduleRow/);
+  assert.match(service, /pendingCachedSchedules/);
+  assert.match(service, /servidor devolvió un horario vacío/);
+});
+
 test('la migración mantiene el aislamiento y las tres capas de calendario', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const migration = await readFile(path.join(root, 'sql', '054_calendario_horarios.sql'), 'utf8');
   const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
   const home = await readFile(path.join(root, 'tamp', 'src', 'pages', 'Home.js'), 'utf8');
+  const homeCss = await readFile(path.join(root, 'tamp', 'src', 'styles', 'home.css'), 'utf8');
   assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(migration, /visible_schedule_items/);
   assert.match(migration, /visibility <> 'private'/);
@@ -98,5 +197,8 @@ test('la migración mantiene el aislamiento y las tres capas de calendario', asy
   assert.match(page, /data-schedule-tab="availability"/);
   assert.match(home, /listSchedules/);
   assert.match(home, /homeTodayScheduleSlot/);
+  assert.match(home, /home-schedule-card__eyebrow">Nuestro día</);
+  assert.doesNotMatch(home, /home-schedule-card__eyebrow">Vuestro día</);
+  assert.match(homeCss, /\.home-shortcut__body b \{[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/);
 });
 
