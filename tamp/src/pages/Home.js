@@ -14,7 +14,7 @@ import { sameDayInPast } from '../utils/pro-insights.js';
 import { LETTERS } from '../data/openwhen.data.js';
 import { escapeHtml } from '../utils/escape.js';
 import { userPrefKey, migrateUserPref } from '../utils/userStorage.js';
-import { hourInSpain, todayISO } from '../utils/format.js';
+import { hourInSpain, timeInSpain, todayISO } from '../utils/format.js';
 import {
   getContinueWatching,
   getCatalogSync,
@@ -558,8 +558,16 @@ function nextDateCard() {
 function todayScheduleCard() {
   const today = todayISO();
   const items = sharedTodaySchedules.flatMap(row => occurrencesForRange(row, today, today));
-  const first = items.sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
-  return `<button class="home-schedule-card" type="button" data-route="/calendario"><span class="home-schedule-card__icon">${icon('clock', 20)}</span><span><span class="home-schedule-card__eyebrow">Nuestro día</span><strong>${first ? escapeHtml(first.title) : 'Consulta vuestros horarios'}</strong><small>${first ? `${escapeHtml(first.start_time.slice(0, 5))}–${escapeHtml(first.end_time.slice(0, 5))}` : 'Horarios y disponibilidad compartida'}</small></span>${icon('chev', 18)}</button>`;
+  const now = timeInSpain();
+  const current = items.filter(item => item.start_time.slice(0, 5) <= now && item.end_time.slice(0, 5) > now).sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const meId = userStore.getUser()?.id;
+  const renderOwner = (label, ownerItems) => {
+    const entries = ownerItems.length
+      ? ownerItems.map(item => `<span class="home-schedule-card__item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.start_time.slice(0, 5))}–${escapeHtml(item.end_time.slice(0, 5))}</small></span>`).join('')
+      : '<span class="home-schedule-card__item home-schedule-card__item--empty">Sin actividad ahora</span>';
+    return `<span class="home-schedule-card__person"><b>${label}</b>${entries}</span>`;
+  };
+  return `<button class="home-schedule-card" type="button" data-route="/calendario"><span class="home-schedule-card__icon">${icon('clock', 20)}</span><span class="home-schedule-card__body"><span class="home-schedule-card__eyebrow">Nuestro día · Ahora</span><span class="home-schedule-card__rows">${renderOwner('Tú', current.filter(item => item.author_id === meId))}${renderOwner('Tu pareja', current.filter(item => item.author_id !== meId))}</span></span>${icon('chev', 18)}</button>`;
 }
 
 function loadTodaySchedules() {
@@ -1368,6 +1376,10 @@ export function HomePage(router) {
       if (slot) slot.innerHTML = todayScheduleCard();
     }
   });
+  const todayScheduleTimer = setInterval(() => {
+    const slot = page.querySelector('#homeTodayScheduleSlot');
+    if (slot && page.isConnected) slot.innerHTML = todayScheduleCard();
+  }, 30000);
 
   loadSpecialDates()
     .then(() => {
@@ -1500,6 +1512,7 @@ export function HomePage(router) {
 
   page.cleanup = () => {
     cancelled = true;
+    clearInterval(todayScheduleTimer);
     unsubscribeMood();
     stopPartnerMoodUpdates();
     stopRotation();

@@ -739,3 +739,9 @@ Se comprobó en navegador local autenticado a 390 CSS px la cabecera editorial d
 La vista Horarios conserva `overflow-x: auto` en la cuadrícula semanal y las reglas de móvil exponen `touch-action: pan-x pan-y` y `-webkit-overflow-scrolling: touch`, de modo que sus siete columnas pueden recorrerse con el dedo sin perder el scroll vertical. La vista Día no fuerza ancho sobrante. La consola no mostró errores.
 
 `tests/schedules.test.js`: 663/663; `npm run build` y ESLint dirigido pasan. No se usaron datos reales ni se escribieron actividades. El viewport de navegador no sustituye una prueba táctil física en Android.
+
+### A-127 — Vistazo actual de horarios en Inicio — 2026-12-03
+
+Inicio se comprobó en viewport móvil con datos visibles de horarios: el bloque muestra «NUESTRO DÍA · AHORA», una fila para «Tú» y otra para «Tu pareja». La fila propia mostró «Sin actividad ahora» y la de la pareja mostró la actividad real vigente y su intervalo; no se generaron datos ficticios. La consola no mostró errores.
+
+La prueba dirigida de Inicio, `npm run build` y ESLint pasan. El bloque se refresca cada 30 segundos y se limpia con `page.cleanup()`.
