@@ -8,7 +8,7 @@
 import '../styles/agenda.css';
 import { entries, writeEntry, dateAt, occurs } from '../services/agenda.js';
 import { specialEventsForDate, loadSpecialDates } from '../utils/specialDates.js';
-import { escapeHtml as esc } from '../utils/escape.js';
+import { escapeHtml as esc, safeUrl } from '../utils/escape.js';
 import { todayISO } from '../utils/format.js';
 import { userStore } from '../stores/user.store.js';
 import { renderPageHeader } from '../components/PageHeader.js';
@@ -126,6 +126,18 @@ const MD_CLOUD = `
     <path d="M14.6 35h19.8a8.4 8.4 0 0 0 .9-16.75A12.4 12.4 0 0 0 12 22.3 6.9 6.9 0 0 0 14.6 35Z"/>
   </svg>`;
 
+const MD_SKY = `
+  <svg class="md-sky-art" viewBox="0 0 220 132" fill="none" aria-hidden="true" focusable="false">
+    <circle class="md-sky-art__sun" cx="157" cy="42" r="24"/>
+    <path class="md-sky-art__cloud" d="M37 84c0-15 12-27 27-27 4.2 0 8.2 1 11.7 2.7C82 48 93.5 40 107 40c18.6 0 33.6 14.4 34.8 32.7 2.4-.7 5-.9 7.6-.6 12.1 1.4 21.1 11.7 21.1 24 0 13.4-10.9 24.3-24.3 24.3H62.1C48.2 120.4 37 109.2 37 95.3c0-4 .9-7.8 2.6-11.2"/>
+    <path class="md-sky-art__drop md-sky-art__drop--one" d="m61 104-4 9"/>
+    <path class="md-sky-art__drop md-sky-art__drop--two" d="m88 111-4 9"/>
+    <path class="md-sky-art__drop md-sky-art__drop--three" d="m119 105-4 9"/>
+    <path class="md-sky-art__spark" d="m188 78 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
+    <circle class="md-sky-art__dot" cx="31" cy="42" r="2"/>
+    <circle class="md-sky-art__dot" cx="194" cy="108" r="2.5"/>
+  </svg>`;
+
 function mdCachedUsers() {
   try {
     const list = JSON.parse(localStorage.getItem('ph.data.users') || '[]');
@@ -203,8 +215,7 @@ function mdGuardOverlay(node, onEscape) {
   return () => document.removeEventListener('keydown', onKey);
 }
 
-function renderMalDia() {
-  const meta = KINDS.feeling;
+function renderMalDia(router = null) {
   const page = document.createElement('section');
   page.className = 'md-page';
 
@@ -229,28 +240,26 @@ function renderMalDia() {
 
   const canEdit = row => row.author_id === own;
 
-  const actions = `
-    <button type="button" class="icon-btn" data-refresh aria-label="Actualizar registros" title="Actualizar registros">${icon('refresh', 20)}</button>
-    <button type="button" class="icon-btn" data-archive aria-pressed="false" aria-label="Abrir el archivo" title="Registros archivados">${icon('archive', 20)}</button>
-  `;
-
   page.innerHTML = `
-    ${renderPageHeader({ title: meta.title, subtitle: meta.subtitle, actions })}
+    <header class="md-topbar" aria-label="Navegación de Mal día">
+      <button type="button" class="md-topbar__back" data-back aria-label="Volver a Sentimientos" title="Volver a Sentimientos">${icon('back', 21)}</button>
+      <h1 class="md-topbar__title">Mal día</h1>
+      <button type="button" class="md-topbar__archive" data-archive aria-pressed="false" aria-label="Abrir el archivo" title="Registros archivados">${icon('archive', 20)}</button>
+      <span class="md-topbar__status" data-pull-status aria-live="polite"></span>
+    </header>
     <section class="md-intro" data-intro aria-labelledby="mdIntroTitle">
-      <div class="md-intro__top">
-        <span class="md-intro__icon" aria-hidden="true">${MD_CLOUD}</span>
-        <h2 class="md-intro__title" id="mdIntroTitle">No todos los días son fáciles</h2>
-      </div>
-      <p class="md-intro__text">Un lugar para expresar lo que te ha afectado, a tu ritmo.</p>
-      <button type="button" class="btn md-intro__cta" data-new>${icon('plus', 18)}<span>Anotar cómo me sentí</span></button>
-      <p class="md-intro__privacy">${icon('lock', 12)}<span>${esc(meta.privateNote)}</span></p>
+      <div class="md-intro__art" aria-hidden="true">${MD_SKY}</div>
+      <h2 class="md-intro__title" id="mdIntroTitle">No todos los días son fáciles</h2>
+      <p class="md-intro__text">Un espacio para expresar lo que sientes, a tu ritmo.</p>
+      <button type="button" class="btn md-intro__cta" data-new>${icon('pencil', 17)}<span>Anotar cómo me sentí</span></button>
+      <p class="md-intro__privacy">${icon('lock', 12)}<span>Un espacio privado para los dos</span></p>
     </section>
     <section class="md-journal" aria-labelledby="mdJournalTitle">
       <div class="md-journal__head">
         <h2 class="md-journal__title" id="mdJournalTitle" data-heading>Nuestro diario</h2>
         <span class="md-journal__count" data-total aria-live="polite"></span>
       </div>
-      <div class="md-filters" data-filters role="group" aria-label="Filtrar registros"></div>
+      <div class="md-filters" data-filters role="tablist" aria-label="Filtrar registros"></div>
       <p class="md-archive-note" data-note hidden>Puedes recuperar un registro durante 30 días.</p>
       <div class="md-groups" data-list></div>
     </section>
@@ -265,6 +274,7 @@ function renderMalDia() {
   let readerUnlock = null;
   let readerClose = null;
   let readerFocus = null;
+  let journalScrollTop = 0;
 
   function readerHTML(row) {
     const time = mdTime(row);
@@ -292,6 +302,7 @@ function renderMalDia() {
   function openReader(row) {
     if (!row || readerEl) return;
     readingId = row.id;
+    journalScrollTop = document.querySelector('.main')?.scrollTop || 0;
     readerFocus = document.activeElement;
     const overlay = document.createElement('div');
     overlay.className = 'md-overlay md-reader';
@@ -343,6 +354,10 @@ function renderMalDia() {
           `[data-read="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id}"]`
         );
     target?.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      const scroller = document.querySelector('.main');
+      if (scroller) scroller.scrollTop = journalScrollTop;
+    });
   }
 
   /* ---------- editor ---------- */
@@ -834,30 +849,36 @@ function renderMalDia() {
     const preview = detail.length > 420 ? `${detail.slice(0, 360).trimEnd()}…` : detail;
     const time = mdTime(row);
     const when = [capitalize(FORMAT.weekday.format(date)), time].filter(Boolean).join(' · ');
+    const person = row.author_id === own
+      ? userStore.getUser()
+      : people.find(item => item && item.id === row.author_id);
+    const avatar = person?.avatar || person?.photo || person?.avatar_url || '';
+    const avatarSrc = avatar ? safeUrl(avatar) : '';
+    const avatarHTML = avatarSrc
+      ? `<span class="md-entry__avatar" data-avatar-fallback="${esc((authorFor(row).charAt(0) || '?').toUpperCase())}"><img src="${avatarSrc}" alt="" data-avatar></span>`
+      : `<span class="md-entry__avatar md-entry__avatar--fallback" aria-hidden="true">${esc((authorFor(row).charAt(0) || '?').toUpperCase())}</span>`;
     const menu = canEdit(row)
       ? `<button type="button" class="icon-btn md-entry__more" data-menu="${esc(row.id)}" aria-label="Opciones del registro" aria-haspopup="true" aria-expanded="false">${icon('more', 20)}</button>`
       : '';
     return `
       <article class="md-entry">
-        <header class="md-entry__head">
-          <span class="md-entry__date" aria-label="${esc(displayDay(row.day))}">
-            <b>${esc(number)}</b>
-            <span>${esc(short)}</span>
+        <div class="md-entry__rail" aria-hidden="true">
+          <span class="md-entry__date"><b>${esc(number)}</b><span>${esc(short)}</span></span>
+        </div>
+        <button type="button" class="md-entry__surface" data-read="${esc(row.id)}" aria-label="Abrir registro: ${esc(row.title)}">
+          <span class="md-entry__head">
+            ${avatarHTML}
+            <span class="md-entry__who">
+              <span class="md-entry__author">${esc(authorFor(row))}</span>
+              <span class="md-entry__when">${esc(when)}</span>
+            </span>
+            <span class="md-entry__arrow" aria-hidden="true">${icon('chevron-right', 17)}</span>
           </span>
-          <span class="md-entry__who">
-            <span class="md-entry__author">${esc(authorFor(row))}</span>
-            <span class="md-entry__when">${esc(when)}</span>
-          </span>
-          ${menu}
-        </header>
-        <h3 class="md-entry__title">${esc(row.title)}</h3>
-        ${preview ? `<p class="md-entry__body">${esc(preview)}</p>` : ''}
-        <footer class="md-entry__foot">
-          ${mdStateHTML(row.state)}
-          <button type="button" class="md-entry__read" data-read="${esc(row.id)}">
-            <span>Ver registro</span>${icon('chevron-right', 14)}
-          </button>
-        </footer>
+          <span class="md-entry__title">${esc(row.title)}</span>
+          ${preview ? `<span class="md-entry__body">${esc(preview)}</span>` : ''}
+          <span class="md-entry__foot">${mdStateHTML(row.state)}</span>
+        </button>
+        ${menu}
       </article>
     `;
   }
@@ -886,14 +907,13 @@ function renderMalDia() {
     const items = [
       { id: 'todos', label: 'Todos' },
       { id: 'pendiente', label: 'Pendientes' },
-      { id: 'hablado', label: 'Hablados' },
       { id: 'resuelto', label: 'Resueltos' },
-    ].filter(item => item.id !== 'hablado' || counts.hablado);
+    ];
     return items
       .map(
         item => `
-      <button type="button" class="md-filter${filter === item.id ? ' is-active' : ''}"
-        data-filter="${item.id}" aria-pressed="${filter === item.id}">
+      <button type="button" role="tab" class="md-filter${filter === item.id ? ' is-active' : ''}"
+        data-filter="${item.id}" aria-selected="${filter === item.id}" tabindex="${filter === item.id ? '0' : '-1'}">
         <span>${item.label}</span>
         <span class="md-filter__count">${counts[item.id] ?? 0}</span>
       </button>
@@ -1012,6 +1032,10 @@ function renderMalDia() {
   /* ---------- eventos ---------- */
 
   page.addEventListener('click', event => {
+    if (event.target.closest('[data-back]')) {
+      router?.back('/sentimientos');
+      return;
+    }
     const filterButton = event.target.closest('[data-filter]');
     if (filterButton) {
       filter = filterButton.dataset.filter;
@@ -1020,10 +1044,6 @@ function renderMalDia() {
     }
     if (event.target.closest('[data-new]')) {
       openEditor();
-      return;
-    }
-    if (event.target.closest('[data-refresh]')) {
-      void load();
       return;
     }
     if (event.target.closest('[data-retry]')) {
@@ -1051,6 +1071,69 @@ function renderMalDia() {
     }
   });
 
+  page.addEventListener('keydown', event => {
+    const tab = event.target.closest('[data-filter]');
+    if (tab && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      const tabs = [...page.querySelectorAll('[data-filter]')];
+      const next = (tabs.indexOf(tab) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      event.preventDefault();
+      tabs[next]?.focus();
+      tabs[next]?.click();
+    }
+    const card = event.target.closest('[data-read]');
+    if (card && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      card.click();
+    }
+  });
+
+  page.addEventListener('error', event => {
+    const image = event.target.closest?.('[data-avatar]');
+    if (!image) return;
+    const holder = image.parentElement;
+    holder.classList.add('md-entry__avatar--fallback');
+    holder.textContent = holder.dataset.avatarFallback || '?';
+    holder.setAttribute('aria-hidden', 'true');
+  }, true);
+
+  let pullStartY = null;
+  let pullRefreshing = false;
+  const pullStatus = () => el('[data-pull-status]');
+  const onPointerDown = event => {
+    if (event.pointerType === 'mouse' || document.querySelector('.md-overlay') || document.querySelector('.md-menu')) return;
+    const scroller = document.querySelector('.main');
+    if (scroller?.scrollTop === 0) pullStartY = event.clientY;
+  };
+  const onPointerMove = event => {
+    if (pullStartY == null || pullRefreshing) return;
+    const distance = event.clientY - pullStartY;
+    if (distance < 12) return;
+    const status = pullStatus();
+    if (status) status.textContent = distance > 72 ? 'Suelta para actualizar' : 'Desliza para actualizar';
+    page.classList.toggle('is-pulling', distance > 72);
+  };
+  const onPointerEnd = event => {
+    if (pullStartY == null) return;
+    const distance = event.clientY - pullStartY;
+    pullStartY = null;
+    page.classList.remove('is-pulling');
+    if (distance <= 72 || pullRefreshing) {
+      if (pullStatus()) pullStatus().textContent = '';
+      return;
+    }
+    pullRefreshing = true;
+    if (pullStatus()) pullStatus().textContent = 'Actualizando…';
+    navigator.vibrate?.(8);
+    void load({ quiet: true }).finally(() => {
+      pullRefreshing = false;
+      if (pullStatus()) pullStatus().textContent = '';
+    });
+  };
+  page.addEventListener('pointerdown', onPointerDown, { passive: true });
+  page.addEventListener('pointermove', onPointerMove, { passive: true });
+  page.addEventListener('pointerup', onPointerEnd, { passive: true });
+  page.addEventListener('pointercancel', onPointerEnd, { passive: true });
+
   const onVisible = () => {
     if (document.visibilityState !== 'visible') return;
     if (document.querySelector('.md-overlay')) return;
@@ -1058,6 +1141,9 @@ function renderMalDia() {
     void load({ quiet: true });
   };
   const onOnline = () => void load({ quiet: true });
+  const autoRefresh = window.setInterval(() => {
+    if (document.visibilityState === 'visible' && !document.querySelector('.md-overlay')) void load({ quiet: true });
+  }, 60000);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('online', onOnline);
 
@@ -1065,6 +1151,11 @@ function renderMalDia() {
     active = false;
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('online', onOnline);
+    window.clearInterval(autoRefresh);
+    page.removeEventListener('pointerdown', onPointerDown);
+    page.removeEventListener('pointermove', onPointerMove);
+    page.removeEventListener('pointerup', onPointerEnd);
+    page.removeEventListener('pointercancel', onPointerEnd);
     closeMenu();
     closeSheets();
     closeReader({ silent: true });
@@ -1076,7 +1167,7 @@ function renderMalDia() {
 }
 
 function renderAgenda(kind, router = null) {
-  if (kind === 'feeling') return renderMalDia();
+  if (kind === 'feeling') return renderMalDia(router);
   const meta = KINDS[kind];
   const page = document.createElement('section');
   page.className = 'ag-page';
@@ -1105,19 +1196,25 @@ function renderAgenda(kind, router = null) {
   if (isCalendar && !monthView) selected = initialDay;
   const actions = `${
     isCalendar
-      ? `<button type="button" class="icon-btn" data-refresh aria-label="Actualizar calendario" title="Actualizar calendario">${icon('refresh', 16)}</button>`
+      ? `${canCreate ? `<button type="button" class="icon-btn" data-new aria-label="Nuevo plan" title="Nuevo plan">${icon('plus', 18)}</button>` : ''}`
       : ''
   }${
-    canCreate
+    canCreate && !isCalendar
       ? `
         <button type="button" class="icon-btn" data-trash aria-pressed="false" aria-label="Papelera" title="Papelera">${icon('archive', 18)}</button>
-        <button type="button" class="btn btn--sm" data-new>${icon('plus', 15)} <span>${esc(meta.action)}</span></button>
+        <button type="button" class="btn btn--sm${isCalendar ? ' ag-action-secondary' : ''}" data-new>${icon('plus', 15)} <span>${esc(meta.action)}</span></button>
       `
       : ''
   }`;
 
   page.innerHTML = `
-    ${renderPageHeader({ title: meta.title, subtitle: meta.subtitle, actions })}
+    ${renderPageHeader({
+      eyebrow: isCalendar ? 'Nuestro tiempo' : '',
+      title: meta.title,
+      subtitle: meta.subtitle,
+      actions,
+      className: isCalendar ? 'ag-page-head' : '',
+    })}
     ${
       isCalendar
         ? `
@@ -1134,6 +1231,7 @@ function renderAgenda(kind, router = null) {
       </div>
       <div class="ag-hero__facts" data-facts></div>
     </section>
+    ${isCalendar ? '<section class="ag-special-next" data-special-next hidden aria-live="polite"></section>' : ''}
     <section class="ag-cal" data-calendar aria-label="Calendario del mes">
       <div class="ag-cal__head">
         <div class="ag-monthnav" data-nav>
@@ -1291,7 +1389,7 @@ function renderAgenda(kind, router = null) {
       period.textContent = 'Cómo te has sentido';
       hint.textContent = meta.privateNote;
     } else {
-      kicker.textContent = 'Mes';
+      kicker.textContent = 'Vista mensual';
       period.textContent = monthLabel(month);
       hint.textContent = `${items.length} ${items.length === 1 ? meta.one : meta.plural} este mes.`;
     }
@@ -1304,6 +1402,11 @@ function renderAgenda(kind, router = null) {
         <div class="ag-fact"><b>${pending}</b><span>pendientes</span></div>
         <div class="ag-fact"><b>${done}</b><span>resueltos</span></div>
       `;
+      return;
+    }
+
+    if (isCalendar) {
+      facts.innerHTML = '';
       return;
     }
 
@@ -1324,6 +1427,11 @@ function renderAgenda(kind, router = null) {
   function paintTodaySummary(items) {
     const banner = el('[data-today-banner]');
     if (!banner) return;
+    banner.hidden = false;
+    if (!items.length) {
+      banner.hidden = true;
+      return;
+    }
     const day = todayISO();
     const plans = items.filter(item => !item.gift && !item.special);
     const gifts = items.filter(item => item.gift);
@@ -1375,6 +1483,23 @@ function renderAgenda(kind, router = null) {
 
     banner.className = 'ag-today-banner is-empty';
     banner.innerHTML = `<span class="ag-today__icon" aria-hidden="true">${icon('calendar', 21)}</span><div class="ag-today__body"><span class="ag-eyebrow">HOY</span><h2>Un día tranquilo</h2><p>No tenéis planes para hoy</p></div>`;
+  }
+
+  function paintNextSpecial() {
+    const node = el('[data-special-next]');
+    if (!node) return;
+    const today = todayISO();
+    let upcoming = null;
+    for (let offset = 0; offset <= 366 && !upcoming; offset++) {
+      const day = dateAt(today.slice(0, 7), Number(today.slice(8)) + offset);
+      const event = specialEventsForDate(day)[0];
+      if (event) upcoming = { ...event, day };
+    }
+    if (!upcoming) { node.hidden = true; node.innerHTML = ''; return; }
+    const days = Math.round((dayDate(upcoming.day) - dayDate(today)) / DAY);
+    const countdownLabel = days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : `En ${days} días`;
+    node.hidden = false;
+    node.innerHTML = `<span class="ag-special-next__icon" aria-hidden="true">${esc(upcoming.icon || '✨')}</span><span class="ag-special-next__body"><span class="ag-eyebrow">Próximo momento especial</span><b>${esc(upcoming.title)}</b><small>${esc(displayDay(upcoming.day))}</small></span><strong>${esc(countdownLabel)}</strong>`;
   }
 
   /* ---------- tarjetas ---------- */
@@ -1517,7 +1642,10 @@ function renderAgenda(kind, router = null) {
     }
 
     paintHero(items, relevant);
-    if (isCalendar) paintTodaySummary(trash ? [] : itemsForDay(todayISO(), relevant));
+    if (isCalendar) {
+      paintTodaySummary(trash ? [] : itemsForDay(todayISO(), relevant));
+      paintNextSpecial();
+    }
     const todayBanner = el('[data-today-banner]');
     if (todayBanner) todayBanner.hidden = trash;
     const hero = el('.ag-hero');
@@ -1897,4 +2025,4 @@ function renderAgenda(kind, router = null) {
 }
 
 export const SharedPage = router => renderAgenda('event', router);
-export const MalDiaPage = () => renderAgenda('feeling');
+export const MalDiaPage = router => renderAgenda('feeling', router);

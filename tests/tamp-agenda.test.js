@@ -333,6 +333,31 @@ test('el calendario general pinta planes y regalos recibidos en la misma rejilla
   assert.doesNotMatch(agenda, /data-received/);
 });
 
+test('Calendario usa una jerarquía compacta y comparte sus tres capas de organización', async () => {
+  const agenda = await read('tamp', 'src', 'pages', 'Agenda.js');
+  const schedules = await read('tamp', 'src', 'components', 'ScheduleTabs.js');
+  const agendaCss = await read('tamp', 'src', 'styles', 'agenda.css');
+  const schedulesCss = await read('tamp', 'src', 'styles', 'schedules.css');
+
+  assert.match(agenda, /eyebrow: isCalendar \? 'Nuestro tiempo'/);
+  assert.match(agenda, /banner\.hidden = true/);
+  assert.match(agenda, /if \(isCalendar\) \{\s*facts\.innerHTML = ''/);
+  assert.match(schedules, /data-schedule-tab="calendar"/);
+  assert.match(schedules, /data-schedule-tab="schedule"/);
+  assert.doesNotMatch(schedules, /data-schedule-tab="availability"/);
+  assert.match(agendaCss, /\.ag-page\.is-calendar \.ag-hero__facts \{ display: none; \}/);
+  assert.match(schedulesCss, /\.schedule-tabs button\[aria-selected="true"\]::after/);
+});
+
+test('Calendario muestra el próximo momento especial solo cuando existe un dato real', async () => {
+  const agenda = await read('tamp', 'src', 'pages', 'Agenda.js');
+  const css = await read('tamp', 'src', 'styles', 'agenda.css');
+  assert.match(agenda, /data-special-next/);
+  assert.match(agenda, /specialEventsForDate\(day\)\[0\]/);
+  assert.match(agenda, /Próximo momento especial/);
+  assert.match(css, /\.ag-special-next__body/);
+});
+
 test('cerrar un regalo abierto desde el calendario vuelve a la cuadrícula única', async () => {
   const main = await read('tamp', 'src', 'main.js');
   const agenda = await read('tamp', 'src', 'pages', 'Agenda.js');
@@ -344,4 +369,22 @@ test('cerrar un regalo abierto desde el calendario vuelve a la cuadrícula únic
 test('el Mal Día antiguo (chat) ya no está', async () => {
   await assert.rejects(read('tamp', 'src', 'pages', 'MalDia.js'), /ENOENT/);
   await assert.rejects(read('tamp', 'src', 'styles', 'maldia.css'), /ENOENT/);
+});
+
+test('Mal Día conserva su diario emocional y refresco sin botón manual', async () => {
+  const agenda = await read('tamp', 'src', 'pages', 'Agenda.js');
+  const css = await read('tamp', 'src', 'styles', 'agenda.css');
+
+  assert.match(agenda, /class="md-topbar"/);
+  assert.match(agenda, /data-archive/);
+  assert.doesNotMatch(agenda, /data-refresh aria-label="Actualizar registros"/);
+  assert.match(agenda, /role="tablist"/);
+  assert.match(agenda, /label: 'Todos'/);
+  assert.match(agenda, /label: 'Pendientes'/);
+  assert.match(agenda, /label: 'Resueltos'/);
+  assert.match(agenda, /class="md-entry__surface" data-read=/);
+  assert.match(agenda, /setInterval\(\(\) =>/);
+  assert.match(agenda, /onPointerMove/);
+  assert.match(css, /\.md-month__list::before/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });

@@ -730,31 +730,39 @@ async function saveSeries(catalog) {
 // (OpenWhen.js las fusiona con las cartas base de la app)
 // ==========================================
 
-function readOpenWhenMirror() {
+function readOpenWhenCatalogMirror() {
   try {
     const raw = localStorage.getItem('ph.config.openwhen_letters');
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.letters) ? parsed.letters : null;
+    if (!Array.isArray(parsed?.letters)) return null;
+    return { letters: parsed.letters, categories: Array.isArray(parsed.categories) ? parsed.categories : [] };
   } catch { return null; }
 }
 
-async function getOpenWhenLetters() {
-  // Fuente de verdad: Supabase; espejo local (ph.config.openwhen_letters)
-  // como fallback offline (mismo patrón que el catálogo de Series).
+async function getOpenWhenCatalog() {
   try {
     const data = await loadContent('openwhen_letters');
     if (Array.isArray(data?.letters)) {
-      const { letters } = data;
-      try { localStorage.setItem('ph.config.openwhen_letters', JSON.stringify({ letters })); } catch { /* cuota llena: ignorar */ }
-      return letters;
+      const catalog = { letters: data.letters, categories: Array.isArray(data.categories) ? data.categories : [] };
+      try { localStorage.setItem('ph.config.openwhen_letters', JSON.stringify(catalog)); } catch { /* cuota llena: ignorar */ }
+      return catalog;
     }
   } catch { /* sin red o Supabase caído: seguir con el espejo local */ }
-  return readOpenWhenMirror() || [];
+  return readOpenWhenCatalogMirror() || { letters: [], categories: [] };
+}
+
+async function getOpenWhenLetters() {
+  return (await getOpenWhenCatalog()).letters;
 }
 
 async function saveOpenWhenLetters(customLetters) {
-  return saveContent('openwhen_letters', { letters: customLetters });
+  const catalog = await getOpenWhenCatalog();
+  return saveContent('openwhen_letters', { letters: customLetters, categories: catalog.categories });
+}
+
+async function saveOpenWhenCatalog(customLetters, customCategories = []) {
+  return saveContent('openwhen_letters', { letters: customLetters, categories: customCategories });
 }
 
 // ==========================================
@@ -2026,7 +2034,7 @@ export const db = {
   getGifts, saveGifts,
   getNews, saveNews,
   getSeries, saveSeries,
-  getOpenWhenLetters, saveOpenWhenLetters,
+  getOpenWhenCatalog, saveOpenWhenCatalog, getOpenWhenLetters, saveOpenWhenLetters,
   getSeriesProgress, saveSeriesProgress,
   getOsitosWorld, getOsitosWorldSnapshot, saveOsitosWorld,
   getOsitosWorldProgress, saveOsitosWorldProgress,

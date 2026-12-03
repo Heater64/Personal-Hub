@@ -99,3 +99,15 @@ test('compartir enlaces abre el flujo de Planes en web y Android', () => {
   assert.match(androidManifest, /android:mimeType="text\/plain"/);
   assert.match(activity, /tamp:share/);
 });
+
+test('Planes conecta descubrimiento, próximos planes y tarjetas pulsables', () => {
+  const page = fs.readFileSync(new URL('../tamp/src/pages/Planes.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../tamp/src/styles/planes.css', import.meta.url), 'utf8');
+  assert.match(page, /eyebrow: 'Momentos por vivir'/);
+  assert.match(page, /function upcoming\(\)/);
+  assert.match(page, /function unclassified\(\)/);
+  assert.match(page, /data-card-open/);
+  assert.match(page, /data-choice-group/);
+  assert.match(css, /\.planes-upcoming__list/);
+  assert.match(css, /\.planes-tab\.is-active::after/);
+});

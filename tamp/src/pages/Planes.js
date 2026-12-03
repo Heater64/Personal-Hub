@@ -30,6 +30,7 @@ const stateLabels = {
   [PLAN_STATES.planned]: 'Planeada',
   [PLAN_STATES.completed]: 'Realizada',
 };
+const PLAN_SCROLL_KEY = 'planes.scrollY';
 
 function categoryLabel(categories, id) {
   return categories.find(category => category.id === id)?.label
@@ -95,6 +96,7 @@ export function PlanesPage(router) {
   let previousSuggestion = null;
   let shareOpened = false;
   let disposed = false;
+  let restoreScroll = true;
   let unsubscribe = () => {};
 
   function getVisible() {
@@ -113,7 +115,7 @@ export function PlanesPage(router) {
 
   function header() {
     const actions = selected ? '' : `<button type="button" class="planes-add" data-new aria-label="Añadir idea" title="Añadir idea">${icon('plus', 18)}</button>`;
-    return renderPageHeader({ title: 'Planes', subtitle: 'Todo lo que nos queda por vivir', actions, className: 'planes-page__header' });
+    return renderPageHeader({ eyebrow: 'Momentos por vivir', title: 'Nuestros planes', subtitle: 'Todo lo que nos queda por vivir', actions, className: 'planes-page__header' });
   }
 
   function categoryTone(category) {
@@ -129,11 +131,24 @@ export function PlanesPage(router) {
 
   function todayCard() {
     const pending = plans.filter(plan => plan.status === PLAN_STATES.pending);
-    return `<section class="planes-today${pending.length ? '' : ' is-empty'}" aria-labelledby="planesTodayTitle"><div class="planes-today__copy"><span class="planes-kicker">Un pequeño plan para hoy</span><h2 id="planesTodayTitle">¿Qué vamos a hacer hoy?</h2><p>${pending.length ? 'Dejad que Tamp elija una idea pendiente para vosotros.' : 'Guardad vuestra primera idea y empezad a llenar esta colección.'}</p><button type="button" class="btn btn-primary" data-today>${pending.length ? 'Elegir un plan' : 'Guardar primera idea'} ${icon('chevron-right', 15)}</button></div><div class="planes-today__illustration">${todayIllustration()}</div></section>`;
+    return `<section class="planes-today${pending.length ? '' : ' is-empty'}" aria-labelledby="planesTodayTitle"><div class="planes-today__copy"><span class="planes-kicker">Un pequeño plan para hoy</span><h2 id="planesTodayTitle">¿Qué vamos a hacer hoy?</h2><p>${pending.length ? 'Dejad que Tamp elija una idea pendiente para vosotros.' : 'Guardad vuestra primera idea y empezad a llenar esta colección.'}</p><button type="button" class="btn btn-primary" data-today>${pending.length ? 'Encontrar un plan' : 'Guardar primera idea'} ${icon('chevron-right', 15)}</button></div><div class="planes-today__illustration">${todayIllustration()}</div></section>`;
   }
 
   function collections() {
-    return `<section class="planes-section planes-collections" aria-labelledby="planesCollectionsTitle"><div class="planes-section__heading"><div><span class="planes-kicker">Guardar para después</span><h2 id="planesCollectionsTitle">Colecciones</h2></div><button type="button" class="planes-text-action" data-categories>${icon('gear', 15)} Gestionar</button></div><div class="planes-collections__grid">${categories.map(category => `<button type="button" class="planes-collection${filters.category === category.id ? ' is-active' : ''}" data-collection="${esc(category.id)}" aria-pressed="${filters.category === category.id}" style="--collection-color:var(--${categoryTone(category)})"><span class="planes-collection__icon">${icon(category.icon || 'spark', 18)}</span><span class="planes-collection__name">${esc(category.label || category.name)}</span><span class="planes-collection__count">${categoryCount(category.id)} ${categoryCount(category.id) === 1 ? 'idea' : 'ideas'}</span></button>`).join('')}</div>${filters.category ? `<button type="button" class="planes-clear-collection" data-clear-collection>Ver todas las colecciones ${icon('chevron-right', 14)}</button>` : ''}</section>`;
+    const regular = categories.filter(category => category.id !== 'sin-clasificar');
+    return `<section class="planes-section planes-collections" aria-labelledby="planesCollectionsTitle"><div class="planes-section__heading"><div><span class="planes-kicker">Guardar para después</span><h2 id="planesCollectionsTitle">Nuestras colecciones</h2></div><button type="button" class="planes-text-action" data-categories>${icon('gear', 15)} Gestionar</button></div><div class="planes-collections__grid">${regular.map(category => `<button type="button" class="planes-collection planes-collection--${esc(category.id)}${filters.category === category.id ? ' is-active' : ''}" data-collection="${esc(category.id)}" aria-pressed="${filters.category === category.id}" style="--collection-color:var(--${categoryTone(category)})"><span class="planes-collection__icon">${icon(category.icon || 'spark', 18)}</span><span class="planes-collection__name">${esc(category.label || category.name)}</span><span class="planes-collection__count">${categoryCount(category.id)} ${categoryCount(category.id) === 1 ? 'idea' : 'ideas'}</span></button>`).join('')}</div>${filters.category ? `<button type="button" class="planes-clear-collection" data-clear-collection>Ver todas las colecciones ${icon('chevron-right', 14)}</button>` : ''}</section>`;
+  }
+
+  function upcoming() {
+    const scheduled = plans.filter(plan => plan.planned_day && plan.status !== PLAN_STATES.completed).sort((a, b) => String(a.planned_day).localeCompare(String(b.planned_day))).slice(0, 3);
+    if (!scheduled.length) return '';
+    return `<section class="planes-section planes-upcoming" aria-labelledby="planesUpcomingTitle"><div class="planes-section__heading"><div><span class="planes-kicker">Lo que viene</span><h2 id="planesUpcomingTitle">Próximamente</h2></div><a class="planes-text-action" href="#/calendario">Ver calendario ${icon('chevron-right', 14)}</a></div><div class="planes-upcoming__list">${scheduled.map(plan => `<button type="button" class="planes-upcoming__item" data-open="${esc(plan.id)}"><time datetime="${esc(plan.planned_day)}"><strong>${esc(new Intl.DateTimeFormat('es-ES', { day: '2-digit' }).format(new Date(`${plan.planned_day}T12:00:00`)))}</strong><span>${esc(new Intl.DateTimeFormat('es-ES', { month: 'short' }).format(new Date(`${plan.planned_day}T12:00:00`)))}</span></time><span class="planes-upcoming__copy"><strong>${esc(plan.title)}</strong><small>${esc(categoryLabel(categories, plan.category_id))}</small></span>${icon('chevron-right', 16)}</button>`).join('')}</div></section>`;
+  }
+
+  function unclassified() {
+    const count = categoryCount('sin-clasificar');
+    if (!count) return '';
+    return `<section class="planes-section planes-unclassified" aria-labelledby="planesUnclassifiedTitle"><div class="planes-unclassified__copy"><span class="planes-kicker">Para ordenar después</span><h2 id="planesUnclassifiedTitle">Sin clasificar</h2><p>${count} ${count === 1 ? 'idea está' : 'ideas están'} esperando una colección.</p></div><button type="button" class="btn-soft" data-collection="sin-clasificar" aria-pressed="${filters.category === 'sin-clasificar'}">Revisar ideas ${icon('chevron-right', 14)}</button></section>`;
   }
 
   function tabs() {
@@ -161,7 +176,7 @@ export function PlanesPage(router) {
     const category = categories.find(item => item.id === plan.category_id);
     const tone = categoryTone(category);
     const fallback = `<span class="plan-card__fallback">${icon(category?.icon || 'spark', 34)}<small>${esc(categoryLabel(categories, plan.category_id))}</small></span>`;
-    return `<article class="plan-card${plan.is_favorite ? ' is-favorite' : ''}" style="--card-color:var(--${tone})"><div class="plan-card__media${media ? '' : ' plan-card__media--empty'}">${media ? `<img src="${esc(media)}" alt="" loading="lazy">` : fallback}</div><div class="plan-card__body"><div class="plan-card__top"><span class="plan-card__category">${esc(categoryLabel(categories, plan.category_id))}</span><button type="button" class="plan-card__favorite" data-fav="${esc(plan.id)}" aria-label="${plan.is_favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}" aria-pressed="${plan.is_favorite}">${icon('heart', 18)}</button></div><h2>${esc(plan.title)}</h2>${meta.length ? `<p class="plan-card__meta">${esc(meta.join(' · '))}</p>` : ''}${plan.description ? `<p class="plan-card__description">${esc(plan.description)}</p>` : ''}<div class="plan-card__actions"><button type="button" class="btn-soft" data-open="${esc(plan.id)}">Ver detalle</button><button type="button" class="btn-soft" data-edit="${esc(plan.id)}">Editar</button></div></div></article>`;
+    return `<article class="plan-card plan-card--${esc(plan.category_id)}${plan.is_favorite ? ' is-favorite' : ''}" data-card-open="${esc(plan.id)}" tabindex="0" role="link" aria-label="Abrir ${esc(plan.title)}" style="--card-color:var(--${tone})"><div class="plan-card__media${media ? '' : ' plan-card__media--empty'}">${media ? `<img src="${esc(media)}" alt="" loading="lazy">` : fallback}</div><div class="plan-card__body"><div class="plan-card__top"><span class="plan-card__category">${esc(categoryLabel(categories, plan.category_id))}</span><div class="plan-card__tools"><button type="button" class="plan-card__favorite" data-fav="${esc(plan.id)}" aria-label="${plan.is_favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}" aria-pressed="${plan.is_favorite}">${icon('heart', 18)}</button><details class="planes-detail__menu plan-card__menu"><summary class="icon-btn" aria-label="Más acciones">${icon('more', 18)}</summary><div class="planes-detail__menu-popover"><button type="button" data-edit="${esc(plan.id)}">${icon('edit', 16)} Editar idea</button><button type="button" data-remove="${esc(plan.id)}" class="is-danger">${icon('trash', 16)} Eliminar</button></div></details></div></div><h2>${esc(plan.title)}</h2>${meta.length ? `<p class="plan-card__meta">${esc(meta.join(' · '))}</p>` : ''}${plan.description ? `<p class="plan-card__description">${esc(plan.description)}</p>` : ''}<span class="plan-card__open-hint">Abrir detalle ${icon('chevron-right', 14)}</span></div></article>`;
   }
 
   function detail(plan) {
@@ -189,7 +204,11 @@ export function PlanesPage(router) {
   function paint() {
     if (selected) { page.innerHTML = detail(plans.find(plan => plan.id === selected)); return; }
     const visible = getVisible();
-    page.innerHTML = `${header()}${todayCard()}${collections()}<section class="planes-section planes-list-section" aria-labelledby="planesListTitle"><div class="planes-section__heading"><div><span class="planes-kicker">Ideas para compartir</span><h2 id="planesListTitle">Nuestra lista</h2></div></div>${tabs()}<div class="planes-list" data-list>${loading ? skeletonHTML({ rows: 4, label: 'Cargando planes' }) : visible.length ? visible.map(card).join('') : emptyList(visible)}</div></section>${error ? `<p class="planes-error" role="alert">${esc(error)}</p>` : ''}${offline ? '<p class="planes-offline" role="status">Sin conexión: tus cambios se guardarán y se sincronizarán al volver.</p>' : ''}`;
+    page.innerHTML = `${header()}${todayCard()}${upcoming()}${collections()}${unclassified()}<section class="planes-section planes-list-section" aria-labelledby="planesListTitle"><div class="planes-section__heading"><div><span class="planes-kicker">La colección completa</span><h2 id="planesListTitle">Todas nuestras ideas</h2></div></div>${tabs()}<div class="planes-list" data-list>${loading ? skeletonHTML({ rows: 4, label: 'Cargando planes' }) : visible.length ? visible.map(card).join('') : emptyList(visible)}</div></section>${error ? `<p class="planes-error" role="alert">${esc(error)}</p>` : ''}${offline ? '<p class="planes-offline" role="status">Sin conexión: tus cambios se guardarán y se sincronizarán al volver.</p>' : ''}`;
+    if (!selected && restoreScroll) {
+      restoreScroll = false;
+      try { const saved = Number(sessionStorage.getItem(PLAN_SCROLL_KEY)); sessionStorage.removeItem(PLAN_SCROLL_KEY); if (saved > 0) requestAnimationFrame(() => window.scrollTo({ top: saved, behavior: 'auto' })); } catch { /* almacenamiento no disponible */ }
+    }
   }
 
   function editor(plan = null, share = null) {
@@ -233,15 +252,27 @@ export function PlanesPage(router) {
   function todayDialog() {
     const dialog = document.createElement('dialog'); dialog.className = 'planes-dialog';
     const candidates = filterPlans(plans, { status: PLAN_STATES.pending });
-    dialog.innerHTML = `<div class="planes-form"><header><div><span class="planes-page__eyebrow">Decisión rápida</span><h2>¿Qué vamos a hacer hoy?</h2></div><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('x', 18)}</button></header><p>Elige filtros opcionales y te sugeriré una idea pendiente de vuestra colección.</p><div class="planes-form__grid"><label><span>Categoría</span><select data-pick-category><option value="">Cualquiera</option>${categories.map(category => `<option value="${esc(category.id)}">${esc(category.label || category.name)}</option>`).join('')}</select></label><label><span>Entorno</span><select data-pick-place><option value="">Cualquiera</option><option value="casa">En casa</option><option value="fuera">Fuera</option></select></label><label><span>Presupuesto máximo (€)</span><input data-pick-budget type="number" min="0" step="0.01"></label><label><span>Tiempo disponible (min)</span><input data-pick-time type="number" min="1" step="1"></label></div><label class="planes-check"><input data-pick-favorite type="checkbox"> <span>Solo favoritas</span></label><div class="planes-pick-result" data-pick-result></div><footer><button type="button" class="btn btn-primary" data-pick>Elegir plan</button><button type="button" class="btn-soft" data-close>Cerrar</button></footer></div>`;
+    dialog.innerHTML = `<div class="planes-form planes-discovery"><header><div><span class="planes-page__eyebrow">Un momento para nosotros</span><h2>¿Qué nos apetece hoy?</h2></div><button type="button" class="icon-btn" data-close aria-label="Cerrar">${icon('x', 18)}</button></header><p>Cuéntame qué os apetece y encontraré una idea pendiente que encaje.</p><fieldset><legend>¿Dónde nos apetece estar?</legend><div class="planes-choice-grid" data-choice-group="place"><button type="button" class="is-selected" data-choice="" aria-pressed="true">Nos da igual</button><button type="button" data-choice="casa" aria-pressed="false">En casa</button><button type="button" data-choice="fuera" aria-pressed="false">Fuera</button></div></fieldset><fieldset><legend>¿Cuánto queremos gastar?</legend><div class="planes-choice-grid" data-choice-group="budget"><button type="button" class="is-selected" data-choice="" aria-pressed="true">Nos da igual</button><button type="button" data-choice="free" aria-pressed="false">Gratis</button><button type="button" data-choice="1500" aria-pressed="false">Hasta 15 €</button><button type="button" data-choice="3000" aria-pressed="false">Hasta 30 €</button></div></fieldset><fieldset><legend>¿Cuánto tiempo tenemos?</legend><div class="planes-choice-grid" data-choice-group="time"><button type="button" class="is-selected" data-choice="" aria-pressed="true">Sin límite</button><button type="button" data-choice="60" aria-pressed="false">Hasta 1 h</button><button type="button" data-choice="120" aria-pressed="false">Hasta 2 h</button></div></fieldset><details class="planes-discovery__advanced"><summary>Más preferencias</summary><div class="planes-form__grid"><label><span>Categoría</span><select data-pick-category><option value="">Cualquiera</option>${categories.map(category => `<option value="${esc(category.id)}">${esc(category.label || category.name)}</option>`).join('')}</select></label><label class="planes-check"><input data-pick-favorite type="checkbox"> <span>Solo favoritas</span></label></div></details><p class="planes-pick-count" data-pick-count role="status"></p><div class="planes-pick-result" data-pick-result><p>Cuando estéis listos, pulsa «Sorpréndenos».</p></div><footer><button type="button" class="btn btn-primary" data-pick>Sorpréndenos ${icon('spark', 15)}</button><button type="button" class="btn-soft" data-close>Cerrar</button></footer></div>`;
     page.append(dialog);
     const close = () => { dialog.close(); dialog.remove(); };
     dialog.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close));
     const result = dialog.querySelector('[data-pick-result]');
-    const pick = () => { const filtered = candidates.filter(item => { const category = dialog.querySelector('[data-pick-category]').value; const place = dialog.querySelector('[data-pick-place]').value; const maxBudget = Number(dialog.querySelector('[data-pick-budget]').value); const maxTime = Number(dialog.querySelector('[data-pick-time]').value); return (!category || item.category_id === category) && (!place || item.place_type === place) && (!maxBudget || item.budget_cents == null || item.budget_cents <= maxBudget * 100) && (!maxTime || item.duration_minutes == null || item.duration_minutes <= maxTime) && (!dialog.querySelector('[data-pick-favorite]').checked || item.is_favorite); }); const resultPlan = choosePlan(filtered, Math.random, previousSuggestion); previousSuggestion = resultPlan?.id || previousSuggestion; result.innerHTML = resultPlan ? `<article><h3>${esc(resultPlan.title)}</h3><p>${esc(categoryLabel(categories, resultPlan.category_id))}${resultPlan.description ? ` · ${esc(resultPlan.description)}` : ''}</p><div><button type="button" class="btn-soft" data-open-picked="${esc(resultPlan.id)}">Ver detalle</button><button type="button" class="btn-soft" data-schedule-picked="${esc(resultPlan.id)}">Programar</button><button type="button" class="btn-soft" data-complete-picked="${esc(resultPlan.id)}">Marcar realizada</button></div></article>` : '<p class="text-muted">No hay una idea pendiente con esos filtros.</p>'; };
+    const criteria = { place: '', budget: '', time: '', category: '', favorite: false };
+    const filteredCandidates = () => candidates.filter(item => {
+      const budget = item.budget_cents;
+      const minutes = item.duration_minutes;
+      const budgetMatches = !criteria.budget || (criteria.budget === 'free' ? budget === 0 : budget != null && budget <= Number(criteria.budget));
+      const timeMatches = !criteria.time || (minutes != null && minutes <= Number(criteria.time));
+      return (!criteria.category || item.category_id === criteria.category) && (!criteria.place || item.place_type === criteria.place) && budgetMatches && timeMatches && (!criteria.favorite || item.is_favorite);
+    });
+    const updateCount = () => { const count = filteredCandidates().length; dialog.querySelector('[data-pick-count]').textContent = count ? `${count} ${count === 1 ? 'idea encaja' : 'ideas encajan'} con lo que buscáis.` : 'No hay ideas que encajen todavía.'; };
+    const pick = () => { const filtered = filteredCandidates(); const resultPlan = choosePlan(filtered, Math.random, previousSuggestion); previousSuggestion = resultPlan?.id || previousSuggestion; result.innerHTML = resultPlan ? `<article><span class="planes-kicker">Una idea para vosotros</span><h3>${esc(resultPlan.title)}</h3><p>${esc(categoryLabel(categories, resultPlan.category_id))}${resultPlan.budget_cents != null ? ` · ${esc(money(resultPlan.budget_cents))}` : ''}${resultPlan.duration_minutes ? ` · ${esc(duration(resultPlan.duration_minutes))}` : ''}</p><div><button type="button" class="btn-soft" data-open-picked="${esc(resultPlan.id)}">Ver detalle</button><button type="button" class="btn-soft" data-schedule-picked="${esc(resultPlan.id)}">Programar</button><button type="button" class="btn-soft" data-complete-picked="${esc(resultPlan.id)}">Marcar realizada</button><button type="button" class="btn-quiet" data-pick>Probar otro plan</button></div></article>` : '<p class="text-muted">No hay una idea pendiente con esos criterios. Prueba a ampliar alguna respuesta.</p>'; };
+    dialog.querySelectorAll('[data-choice-group]').forEach(group => group.addEventListener('click', event => { const button = event.target.closest('[data-choice]'); if (!button) return; const groupName = group.dataset.choiceGroup; criteria[groupName] = button.dataset.choice; group.querySelectorAll('[data-choice]').forEach(item => { const active = item === button; item.classList.toggle('is-selected', active); item.setAttribute('aria-pressed', String(active)); }); updateCount(); }));
+    dialog.querySelector('[data-pick-category]').addEventListener('change', event => { criteria.category = event.target.value; updateCount(); });
+    dialog.querySelector('[data-pick-favorite]').addEventListener('change', event => { criteria.favorite = event.target.checked; updateCount(); });
     dialog.querySelector('[data-pick]').addEventListener('click', pick);
-    dialog.addEventListener('click', async event => { const button = event.target.closest('button'); if (!button) return; const plan = plans.find(item => item.id === (button.dataset.openPicked || button.dataset.schedulePicked || button.dataset.completePicked)); if (!plan) return; if (button.dataset.openPicked) { close(); router.navigate(`/planes/${plan.id}`); } if (button.dataset.schedulePicked) { const scheduledDay = window.prompt('Fecha para programar (AAAA-MM-DD):', plan.planned_day || new Date().toISOString().slice(0, 10)); if (scheduledDay && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDay)) { close(); editor({ ...plan, planned_day: scheduledDay }); } } if (button.dataset.completePicked) { await savePlan({ ...plan, status: PLAN_STATES.completed }, plan); close(); await load(); } });
-    dialog.addEventListener('click', event => { if (event.target === dialog) close(); }); dialog.showModal();
+    dialog.addEventListener('click', async event => { const button = event.target.closest('button'); if (!button) return; if (button.hasAttribute('data-pick')) { pick(); return; } const plan = plans.find(item => item.id === (button.dataset.openPicked || button.dataset.schedulePicked || button.dataset.completePicked)); if (!plan) return; if (button.dataset.openPicked) { close(); router.navigate(`/planes/${plan.id}`); } if (button.dataset.schedulePicked) { const scheduledDay = window.prompt('Fecha para programar (AAAA-MM-DD):', plan.planned_day || new Date().toISOString().slice(0, 10)); if (scheduledDay && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDay)) { close(); editor({ ...plan, planned_day: scheduledDay }); } } if (button.dataset.completePicked) { await savePlan({ ...plan, status: PLAN_STATES.completed }, plan); close(); await load(); } });
+    dialog.addEventListener('click', event => { if (event.target === dialog) close(); }); updateCount(); dialog.showModal();
   }
 
   function scheduleDialog(plan) {
@@ -299,7 +330,10 @@ export function PlanesPage(router) {
   }
 
   page.addEventListener('click', async event => {
-    const button = event.target.closest('button'); if (!button || !page.contains(button)) return;
+    const button = event.target.closest('button');
+    const cardTarget = event.target.closest('[data-card-open]');
+    if (!button && cardTarget && page.contains(cardTarget)) { try { sessionStorage.setItem(PLAN_SCROLL_KEY, String(window.scrollY)); } catch { /* almacenamiento no disponible */ } selected = cardTarget.dataset.cardOpen; router.navigate(`/planes/${selected}`); return; }
+    if (!button || !page.contains(button)) return;
     if (button.hasAttribute('data-new') || button.id === 'plansEmptyNew') { editor(); return; }
     if (button.hasAttribute('data-categories')) { categoriesDialog(); return; }
     if (button.hasAttribute('data-today')) { plans.some(plan => plan.status === PLAN_STATES.pending) ? todayDialog() : editor(); return; }
@@ -319,6 +353,12 @@ export function PlanesPage(router) {
     if (button.dataset.schedule) { const plan = plans.find(item => item.id === button.dataset.schedule); if (plan) scheduleDialog(plan); return; }
     if (button.dataset.scheduleCancel) { const plan = plans.find(item => item.id === button.dataset.scheduleCancel); if (!plan || !confirm('¿Cancelar la fecha de este plan?')) return; const result = await savePlan({ ...plan, planned_day: null, status: plan.status === PLAN_STATES.planned ? PLAN_STATES.pending : plan.status }, plan); plans = plans.map(item => item.id === plan.id ? result.plan : item); paint(); return; }
     if (button.dataset.remove) { const plan = plans.find(item => item.id === button.dataset.remove); if (!plan || !confirm('¿Eliminar esta idea?')) return; await removePlan(plan); plans = plans.filter(item => item.id !== plan.id); selected = null; router.navigate('/planes'); paint(); }
+  });
+  page.addEventListener('keydown', event => {
+    if (!['Enter', ' '].includes(event.key) || event.target.closest('button, details')) return;
+    const cardTarget = event.target.closest('[data-card-open]');
+    if (!cardTarget) return;
+    event.preventDefault(); selected = cardTarget.dataset.cardOpen; router.navigate(`/planes/${selected}`);
   });
   unsubscribe = subscribeToPlans(() => { void load(); });
   window.addEventListener('online', load); window.addEventListener('focus', load);

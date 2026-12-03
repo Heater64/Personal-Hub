@@ -35,12 +35,13 @@ export function renderPageIcon(icon, className = 'ic') {
  * `subtitleId` sirve para los subtítulos que una pantalla rellena después
  * (Razones pinta ahí su contador): mismo marcado, con `id`.
  *
- * @param {{ title: string, subtitle?: string, subtitleId?: string,
+ * @param {{ title: string, eyebrow?: string, subtitle?: string, subtitleId?: string,
  *           actions?: string, actionsClassName?: string, back?: boolean,
  *           backLabel?: string, className?: string, mobileHidden?: boolean }} options
  */
 export function renderPageHeader({
   title,
+  eyebrow = '',
   subtitle,
   subtitleId = '',
   actions,
@@ -57,7 +58,7 @@ export function renderPageHeader({
   const subtitulo = subtitle || subtitleId
     ? `<p class="sub"${subtitleId ? ` id="${escapeHtml(subtitleId)}"` : ''}>${escapeHtml(subtitle || '')}</p>`
     : '';
-  const titulo = `<h1 class="scr-title">${escapeHtml(title || '')}</h1>${subtitulo}`;
+  const titulo = `${eyebrow ? `<span class="scr-eyebrow">${escapeHtml(eyebrow)}</span>` : ''}<h1 class="scr-title">${escapeHtml(title || '')}</h1>${subtitulo}`;
 
   // Sin botón de volver se emite el marcado de siempre (una sola capa de
   // divs): las pantallas ya existentes no cambian de estructura.

@@ -2,6 +2,7 @@
 
 ## Antes de cambiar código
 
+- Cuando la petición sea mejorar, rediseñar, profesionalizar, pulir o modernizar una pantalla, sección o componente visual de Tamp, utiliza `.agents/skills/tamp-design/SKILL.md` después de leer estas instrucciones. La Skill define la inspección, dirección artística, experiencia nativa, implementación y verificación; no sustituye estas reglas ni amplía el alcance autorizado.
 - Lee `docs/profesionalizacion/README.md`, `decisiones.md` y los documentos específicos del área que vayas a tocar.
 - Conserva el stack y la arquitectura existentes. La aplicación web vive en `tamp/`; usa los servicios, rutas y componentes compartidos actuales.
 - Respeta las decisiones aprobadas y la estructura vertical de las pantallas. No conviertas el producto en un dashboard ni añadas funciones para compensar una retirada.

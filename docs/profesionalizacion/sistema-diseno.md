@@ -64,3 +64,7 @@ Se adopta el lenguaje Umbra descrito en `.agents/skills/estilo_umbra/SKILL.md`, 
 - No cambiar una pantalla solo para uniformarla; conservar patrones específicos que respondan al contenido.
 - No hacer migraciones masivas de variables ni agregar dependencias como parte de la auditoría.
 - Estado de cada unificación: pendiente hasta que se haya implementado y verificado en navegador.
+
+## Sistema permanente de trabajo
+
+La metodología para mejorar pantallas de Tamp está en `.agents/skills/tamp-design/SKILL.md`. Sus referencias separan sistema visual, filosofía, experiencia nativa, animaciones, checklist de calidad y preferencias confirmadas. Esta Skill complementa los tokens y componentes existentes; no autoriza cambios de datos, permisos o funcionalidades fuera del alcance de una petición.

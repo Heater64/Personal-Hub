@@ -8,6 +8,7 @@
 import { db } from '../services/db.service.js';
 import { CATEGORIES } from './openwhen-categories.data.js';
 import { LETTERS } from './openwhen-seed.data.js';
+import { mergeOpenWhenCategories, normalizeCustomCategories } from '../utils/openwhen-custom-categories.js';
 
 export { CATEGORIES, LETTERS };
 
@@ -30,15 +31,21 @@ export const TYPE_META = {
  * sobrescriben a las de la app por id; el resto se mantienen.
  */
 export async function loadAllOpenWhenLetters() {
-  let custom = [];
+  return (await loadAllOpenWhenCatalog()).letters;
+}
+
+export async function loadAllOpenWhenCatalog() {
+  let catalog = { letters: [], categories: [] };
   try {
-    const loaded = await db.getOpenWhenLetters();
-    if (Array.isArray(loaded)) custom = loaded;
-  } catch {
-    custom = [];
-  }
+    const loaded = await db.getOpenWhenCatalog();
+    if (loaded && Array.isArray(loaded.letters)) catalog = loaded;
+  } catch { /* el fallback del servicio ya conserva el espejo local */ }
+  const custom = catalog.letters;
   const byId = new Map();
   custom.forEach(l => { if (l && l.id) byId.set(l.id, l); });
   LETTERS.forEach(l => { if (!byId.has(l.id)) byId.set(l.id, l); });
-  return [...byId.values()];
+  return {
+    letters: [...byId.values()],
+    categories: mergeOpenWhenCategories(CATEGORIES, normalizeCustomCategories(catalog.categories)),
+  };
 }

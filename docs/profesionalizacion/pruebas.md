@@ -108,6 +108,14 @@ Se elevaron a 44 px las áreas de reproducir audio, miniaturas de fotos, accione
 
 En navegador de escritorio, Open When montó tras el build y la captura confirmó que los círculos de acción mantienen el tamaño visual compacto y las tarjetas no se deforman. No se activaron acciones, ni se midieron dimensiones computadas o viewports estrechos en runtime. Sin móviles físicos.
 
+### A-76 — cartas de Open When apiladas en móvil
+
+La regla responsive de la colección usa una sola columna hasta 520 CSS px; tablet y escritorio conservan sus columnas existentes. La regresión nueva pasó (`tests/web-accessibility.test.js`, 75/75 en la ejecución dirigida), `npm run build` compiló correctamente y ESLint terminó sin errores, con avisos heredados. En navegador local, a 390 CSS px, la cuadrícula calculó `348px`, mostró las 12 cartas una debajo de otra y no presentó overflow horizontal. La consola solo registró errores de conexión HMR durante el reinicio del servidor; no se activaron cartas ni se modificaron datos. Sin móviles físicos.
+
+### A-77 — CTA visible para abrir cartas de Open When
+
+La acción textual de cada carta ahora se presenta como una píldora coral de 44 px de alto, con foco visible heredado del botón padre y estados hover/active. El botón padre sigue abriendo la carta completa, por lo que no se duplica la interacción. La regresión dirigida de Open When pasó (75/75), el build compiló correctamente y ESLint terminó sin errores, con avisos heredados. En navegador local a 473 × 893 CSS px, el CTA calculó 44 px de alto, 76.97 px de ancho y radio completo; no hubo overflow ni se abrió la carta durante la inspección. Sin móviles físicos.
+
 ### A-71 — objetivo táctil de reproducción en Those Eyes
 
 Los breakpoints estrechos reducían el botón de reproducción a 42, 38 y 34 px. Ahora conserva 44 × 44 px en los tres. La regresión se ejecutó antes del cambio y falló con 42 px; tras corregir pasó dentro de la suite completa (`npm test`: 532/532). `npm run build` compiló 271 módulos. En navegador de escritorio, el control midió 44 × 44 px a 360 y 320 CSS px; permaneció visible. No se activó la reproducción y no se usaron móviles físicos.
@@ -651,6 +659,24 @@ La tarjeta del día seleccionado en el calendario ahora separa visualmente la ca
 
 Prueba específica 118/118, suite completa 594/594 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
 
+### A-123 — Cabecera principal de Open When — 2026-12-03
+
+La portada de Open When sustituye el banner de bienvenida por una composición compacta con flecha, acción `+` condicionada al permiso admin, título editorial, sobre parcialmente visible con sello de corazón, tres contadores reales y separador antes de «¿Qué necesitas hoy?». Las categorías y «Mis borradores» conservan sus nodos y contratos; la animación interior del sobre no se modifica.
+
+La prueba dirigida confirma el nuevo contrato, los contadores derivados de cartas disponibles/sin abrir/leídas y la conservación de categorías y borradores. `npm run build` pasa con 286 módulos y ESLint no tiene errores; el navegador autenticado disponible en 5175 sigue sirviendo una versión anterior tras recarga, por lo que no se registra como verificación visual del nuevo markup. No se escribieron datos ni se abrió el editor. No se usaron móviles físicos.
+
+### A-125 — Creación de categorías personalizadas en Open When — 2026-12-03
+
+El editor admin incorpora «Nueva categoría» con nombre obligatorio, emoji y descripción opcionales. La categoría se prepara dentro del formulario y solo se persiste al guardar la carta; cancelar no escribe nada. El contenido compartido `openwhen_letters` acepta ahora `{ letters, categories }` y los lectores antiguos que solo manejan `{ letters }` conservan las categorías existentes.
+
+Las pruebas nuevas cubren normalización, ids únicos, mezcla con categorías integradas y contrato visual del editor. `npm test`: 657/657; `npm run build`: 287 módulos; ESLint: 0 errores y 96 avisos heredados. No se creó una categoría real durante la revisión para evitar modificar contenido personal.
+
+### A-122 — Rediseño temático de tarjetas Open When — 2026-12-03
+
+Se añadió un resolver visual automático por título/categoría con variantes de luna, nubes, sol, corazón, noche, naturaleza y una variante predeterminada. Las tarjetas conservan el contenido y la persistencia de lectura existentes, pero ahora muestran sobre cerrado o abierto, sello intacto o separado, papel oculto o visible y decoraciones propias; se retiró el tick verde y el CTA naranja. Toda la tarjeta abre la carta, mientras que el menú de tres puntos queda aislado.
+
+La prueba dirigida cubre el resolver, los estados visuales, el modo de movimiento reducido y la interacción de controles. En navegador autenticado, a 390 × 844 CSS px, se observaron 12 cartas apiladas, 348 px de cuadrícula, cero overflow, cero `.ow-card__go`, cero `.ow-card__seen` y sobres temáticos. La verificación de escritorio queda respaldada por la regla responsive y el build; no se pudo cambiar el viewport de la misma sesión autenticada a 1024 px sin perder su override. No se usaron datos reales ni se abrieron cartas durante la revisión. No equivale a una prueba táctil en Android físico.
+
 ### A-121 — Centro de notificaciones en Inicio — 2026-11-30
 
 Se sustituyó el acceso de Ajustes de la cabecera de Inicio por un botón de Notificaciones. El centro muestra los avisos guardados en este dispositivo, los filtra por cuenta, permite marcar la bandeja como leída y borrar el historial local. El service worker también conserva los avisos push recibidos con la aplicación cerrada.
@@ -691,4 +717,19 @@ Prueba específica 119/119, suite completa 595/595 y `npm run build` pasan; ESLi
 
 Se eliminó de la vista Inicio de Menstruación el bloque duplicado «Lo de hoy», incluidos sus accesos de Sueño y Apetito. Se conserva «Tu registro de hoy», el historial y el formulario completo de la pestaña «Hoy».
 
+### A-121 — Cabecera de categorías Open When — 2026-12-03
+
+La regresión estática cubre la cabecera única, el hero emocional, el selector de columnas, la persistencia mediante `userStorage`, el feedback háptico opcional, el sticky de navegación/controles y el respeto de movimiento reducido. `tests/web-accessibility.test.js` pasa 78/78 y la suite completa pasa 643/643. `npm run build` y ESLint dirigido pasan. No se activaron cartas ni controles que cambiasen datos personales; la verificación visual autenticada de la categoría queda pendiente porque el servidor aislado local no tenía sesión.
+
 Prueba específica 118/118, suite completa 594/594 y `npm run build` pasan; ESLint queda en 0 errores/94 avisos heredados. No se escribieron datos reales.
+### A-124 — Animación física de apertura de Open When — 2026-12-03
+
+El controlador de sobre cubre las cinco fases visuales, reduced motion, fallback sin `Element.animate`, skip/cancel/destroy idempotentes y finalización única. La integración mantiene la lectura pendiente hasta `reading`, restaura el foco del lector, cancela al volver atrás y usa una variante corta para cartas ya abiertas.
+
+`tests/openwhen-envelope-animation.test.js` y la regresión de accesibilidad pasan; suite completa `npm test`: 652/652. `npm run build` y ESLint dirigido pasan. En navegador local autenticado se comprobó la escena, su transición al lector y el retorno a la categoría. No se probó un dispositivo Android físico.
+
+### A-125 — Rediseño inicial de Mis sorpresas — 2026-12-03
+
+Se comprobó en navegador local autenticado a 390 CSS px la cabecera editorial de Regalos, tabs integradas, estadísticas reales, búsqueda/filtros, Personas y Agenda. La verificación no activó creación, edición, borrado ni cambios de estado para no escribir datos reales durante la auditoría visual.
+
+`npm test`: 662/662; `npm run build` y ESLint dirigido pasan. `git diff --check` conserva avisos de finales CRLF en bloques locales de `tests/web-accessibility.test.js`; no se reformateó el archivo completo. Pendientes: revisión de escritorio/tema claro, formularios y prueba Android física.

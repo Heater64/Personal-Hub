@@ -18,6 +18,11 @@ dist/
 # Tool caches
 .ruff_cache/
 .agents/
+!.agents/
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/tamp-design/
+!.agents/skills/tamp-design/**
 .freebuff/
 .freebuff-tmp/
 

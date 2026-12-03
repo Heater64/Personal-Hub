@@ -60,6 +60,17 @@
   font-weight: 500;
 }
 
+.scr-eyebrow {
+  display: block;
+  margin-bottom: var(--sp-6);
+  color: var(--accent);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  letter-spacing: .12em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
 .head-actions {
   display: flex;
   align-items: center;

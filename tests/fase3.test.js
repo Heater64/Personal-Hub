@@ -285,7 +285,7 @@ test('las pantallas principales usan la cabecera compartida', () => {
   };
   for (const [nombre, src] of Object.entries(pantallas)) {
     if (nombre === 'OpenWhen') {
-      assert.match(src, /class="ow-page-head"[\s\S]*?<h1>Open When<\/h1>/,
+      assert.match(src, /class="ow-landing-head"[\s\S]*?id="ow-landing-title">Open When<\/h1>/,
         'Open When usa su cabecera editorial propia');
       continue;
     }

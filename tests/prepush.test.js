@@ -573,7 +573,7 @@ test('Mal Día se integra en Agenda y conserva la importación de notas antiguas
   const service = await readFile(hub('src', 'services', 'db.service.js'), 'utf8');
 
   assert.ok(main.includes("'/maldia': lazy(() => import('./pages/Agenda.js').then(m => m.MalDiaPage))"));
-  assert.ok(agenda.includes("export const MalDiaPage = () => renderAgenda('feeling')"));
+  assert.ok(agenda.includes("export const MalDiaPage = router => renderAgenda('feeling', router)"));
   assert.ok(service.includes('let maldiaLegacyImportTried = false;'),
     'las notas anteriores se pueden importar una sola vez al diario nuevo');
 });

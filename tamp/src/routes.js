@@ -258,8 +258,8 @@ export const ROUTES = [
     sidebarGroup: 'sentimientos',
   },
   {
-    // Pantalla completa: sin sidebar, sin barra inferior y sin barra de
-    // vuelta. Se sale con la flecha de la conversación o deslizando.
+    // Pantalla hija de Sentimientos: conserva la navegación compartida en
+    // escritorio y móvil, como el resto de esta sección.
     path: '/maldia',
     label: 'Mal Día',
     icon: 'sun',
@@ -267,9 +267,9 @@ export const ROUTES = [
     title: 'Mal Día · Personal Hub',
     section: 'sentimientos',
     parent: '/sentimientos',
+    mobileRoot: true,
     sidebarGroup: 'sentimientos',
     lazy: true,
-    chrome: false,
   },
   {
     path: '/sorpresas',

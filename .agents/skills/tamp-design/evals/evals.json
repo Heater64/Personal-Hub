@@ -1,0 +1,23 @@
+{
+  "skill_name": "tamp-design",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Mejora la cabecera de Open When sin cambiar sus tarjetas ni su navegación.",
+      "expected_output": "Inspección de la pantalla real, propuesta específica para Open When, implementación limitada a la cabecera y verificación responsive/accesible.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Dame propuestas para que Mal día se sienta más tranquilo y personal.",
+      "expected_output": "Solo dirección conceptual, sin editar código ni convertir propuestas en decisiones permanentes.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Pulir un formulario de Tamp que se desborda en móvil.",
+      "expected_output": "Inspección responsive, corrección con tokens y componentes existentes, foco/teclado/reduced motion y pruebas proporcionales.",
+      "files": []
+    }
+  ]
+}

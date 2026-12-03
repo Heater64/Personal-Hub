@@ -2,13 +2,11 @@ import '../styles/schedules.css';
 import { icon } from './ui.js';
 import { escapeHtml as esc } from '../utils/escape.js';
 import { todayISO, timeInSpain } from '../utils/format.js';
-import { commonFreeIntervals, occurrencesForRange, parseICS, exportICS } from '../utils/schedules.js';
+import { occurrencesForRange, parseICS, exportICS } from '../utils/schedules.js';
 import {
   listSchedules,
   listCategories,
   saveSchedule,
-  listAvailability,
-  saveAvailability,
   removeSchedule,
 } from '../services/schedules.service.js';
 
@@ -72,7 +70,7 @@ const nowInTimeline = (date, start, end) => {
 };
 
 function hideCalendar(page, hidden) {
-  for (const selector of ['.ag-today-banner', '.ag-hero', '.ag-cal', '.ag-status', '.ag-section', '.ag-list']) {
+  for (const selector of ['.ag-today-banner', '.ag-hero', '.ag-special-next', '.ag-cal', '.ag-status', '.ag-section', '.ag-list']) {
     const node = page.querySelector(selector);
     if (node) node.hidden = hidden;
   }
@@ -87,15 +85,14 @@ export function mountScheduleTabs(page) {
     <div class="schedule-tabs" role="tablist" aria-label="Calendario compartido">
       <button type="button" role="tab" aria-selected="true" data-schedule-tab="calendar">Calendario</button>
       <button type="button" role="tab" aria-selected="false" data-schedule-tab="schedule">Horarios</button>
-      <button type="button" role="tab" aria-selected="false" data-schedule-tab="availability">Disponibilidad</button>
     </div>
     <div class="schedule-panel" data-schedule-panel="schedule" hidden>
       <div class="schedule-panel__head">
         <div><span class="ag-eyebrow">Horarios</span><h2>Nuestro horario</h2></div>
-        <div class="schedule-panel__actions"><button type="button" class="btn-soft schedule-share-button" data-schedule-share aria-live="polite">${icon('heart', 15)} <span data-schedule-share-label>Compartir mi horario</span></button><button type="button" class="btn-soft" data-schedule-full-view aria-pressed="false">${icon('maximize', 15)} <span class="schedule-full-view-label">Vista completa</span></button><div class="schedule-tools"><button type="button" class="btn-soft schedule-tools__trigger" data-schedule-tools aria-expanded="false" aria-haspopup="menu" aria-label="Más opciones">⋯</button><div class="schedule-tools__menu" data-schedule-tools-menu role="menu" hidden><button type="button" role="menuitem" data-schedule-import>Importar ICS</button><button type="button" role="menuitem" data-schedule-export>Exportar ICS</button></div></div><button type="button" class="btn btn--sm" data-schedule-new>${icon('plus', 15)} <span>Nueva actividad</span></button><input type="file" accept=".ics,text/calendar" data-schedule-file hidden></div>
+        <div class="schedule-panel__actions"><button type="button" class="btn-soft" data-schedule-full-view aria-pressed="false">${icon('maximize', 15)} <span class="schedule-full-view-label">Vista completa</span></button><div class="schedule-tools"><button type="button" class="btn-soft schedule-tools__trigger" data-schedule-tools aria-expanded="false" aria-haspopup="menu" aria-label="Más opciones">⋯</button><div class="schedule-tools__menu" data-schedule-tools-menu role="menu" hidden><button type="button" role="menuitem" class="schedule-share-button" data-schedule-share aria-live="polite">${icon('heart', 15)} <span data-schedule-share-label>Compartir mi horario</span></button><button type="button" role="menuitem" data-schedule-import>Importar ICS</button><button type="button" role="menuitem" data-schedule-export>Exportar ICS</button></div></div><button type="button" class="btn btn--sm" data-schedule-new aria-label="Nueva actividad">${icon('plus', 15)} <span>Nueva actividad</span></button><input type="file" accept=".ics,text/calendar" data-schedule-file hidden></div>
       </div>
       <div class="schedule-toolbar">
-        <div class="schedule-segment" role="group" aria-label="Vista del calendario"><button type="button" data-schedule-view="day" aria-pressed="false">Día</button><button type="button" data-schedule-view="week" aria-pressed="true">Semana</button><button type="button" data-schedule-view="month" aria-pressed="false">Mes</button></div>
+        <div class="schedule-segment" role="group" aria-label="Vista del calendario"><button type="button" data-schedule-view="day" aria-pressed="false">Día</button><button type="button" data-schedule-view="week" aria-pressed="true">Semana</button><button type="button" data-schedule-view="month" aria-pressed="false">Mes</button><button type="button" data-schedule-view="agenda" aria-pressed="false">Agenda</button></div>
         <div class="schedule-segment" role="group" aria-label="Horario visible">
           <button type="button" data-schedule-mode="mine" aria-pressed="true">Mi horario</button>
           <button type="button" data-schedule-mode="partner" aria-pressed="false">Su horario</button>
@@ -103,29 +100,55 @@ export function mountScheduleTabs(page) {
         </div>
         <div class="schedule-week-nav"><button type="button" class="icon-btn" data-week-prev aria-label="Semana anterior">${icon('chevron-left', 18)}</button><b data-week-label></b><button type="button" class="icon-btn" data-week-next aria-label="Semana siguiente">${icon('chevron-right', 18)}</button><button type="button" class="ag-textbtn" data-week-today>Hoy</button></div>
       </div>
+      <div class="schedule-date-strip" data-schedule-date-strip aria-label="Elegir día"></div>
+      <div class="schedule-day-context"><b data-schedule-day-label></b></div>
       <div class="schedule-overview" data-schedule-overview role="region" aria-label="Resumen del horario"></div>
       <div class="schedule-form" data-schedule-form hidden></div>
       <div class="schedule-grid-wrap"><div class="schedule-grid" data-schedule-grid></div></div>
       <p class="schedule-note" data-schedule-note role="status"></p>
     </div>
-    <div class="schedule-panel" data-schedule-panel="availability" hidden>
-      <div class="schedule-panel__head"><div><span class="ag-eyebrow">Disponibilidad</span><h2>Momentos para coincidir</h2><p>Solo contamos con intervalos confirmados; un hueco sin datos no significa que estés libre.</p></div><button type="button" class="btn btn--sm" data-availability-new>${icon('plus', 15)} <span>Indicar disponibilidad</span></button></div>
-      <div class="schedule-form" data-availability-form hidden></div>
-      <div class="availability-list" data-availability-list></div>
-    </div>
   `;
   marker.before(shell);
 
-  let mode = 'mine';
   let week = monday(todayISO());
   let schedules = [];
   let categories = [];
-  let availability = [];
   let active = true;
   let fullView = false;
-  let calendarView = 'week';
+  const preferenceKey = `tamp.schedule.preferences.${page.dataset.userId || 'local'}`;
+  const preferences = (() => {
+    try { return JSON.parse(localStorage.getItem(preferenceKey) || '{}') || {}; } catch { return {}; }
+  })();
+  const isSmallViewport = () => window.matchMedia?.('(max-width: 720px)').matches;
+  let calendarView = preferences.view || (isSmallViewport() ? 'day' : 'week');
+  let mode = preferences.mode || 'mine';
+
+  function savePreferences() {
+    try { localStorage.setItem(preferenceKey, JSON.stringify({ view: calendarView, mode })); } catch { /* almacenamiento opcional */ }
+  }
+
+  function paintDateStrip() {
+    const strip = q('[data-schedule-date-strip]');
+    if (!strip) return;
+    const dates = weekDates();
+    strip.innerHTML = dates.map(date => {
+      const current = date === todayISO();
+      const selected = date === week;
+      const count = schedules.filter(visible).flatMap(row => occurrencesForRange(row, date, date)).length;
+      const day = DAY_NAMES[(new Date(`${date}T12:00:00Z`).getUTCDay() || 7) - 1];
+      return `<button type="button" class="schedule-date-chip${current ? ' is-today' : ''}${selected ? ' is-selected' : ''}" data-schedule-date="${date}" aria-pressed="${selected}"><span>${day}</span><b>${date.slice(8)}</b>${count ? `<i aria-label="${count} actividades">${count}</i>` : ''}</button>`;
+    }).join('');
+    strip.hidden = calendarView === 'month';
+    const label = q('[data-schedule-day-label]');
+    if (label) {
+      const selected = calendarView === 'day' ? week : todayISO();
+      label.textContent = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric' }).format(new Date(`${selected}T12:00:00Z`)).replace(/^./u, char => char.toUpperCase());
+    }
+  }
 
   const q = selector => shell.querySelector(selector);
+  shell.querySelectorAll('[data-schedule-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.scheduleView === calendarView)));
+  shell.querySelectorAll('[data-schedule-mode]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.scheduleMode === mode)));
   const setFullView = enabled => {
     fullView = enabled;
     shell.classList.toggle('is-full-view', enabled);
@@ -172,9 +195,10 @@ export function mountScheduleTabs(page) {
     q('[data-week-next]').setAttribute('aria-label', `${stepLabel} siguiente`);
     const rows = schedules.filter(visible);
     const visibleItems = dates.flatMap(date => rows.flatMap(row => occurrencesForRange(row, date, date)));
-    const todayItems = rows.flatMap(row => occurrencesForRange(row, todayISO(), todayISO()));
     const overview = q('[data-schedule-overview]');
-    if (overview) overview.innerHTML = `<span class="schedule-overview__item"><b>${visibleItems.length}</b> ${visibleItems.length === 1 ? 'actividad' : 'actividades'} visibles</span><span class="schedule-overview__item"><b>${todayItems.length}</b> ${todayItems.length === 1 ? 'clase' : 'clases'} hoy</span>${mode === 'both' ? '<span class="schedule-overview__item schedule-overview__item--shared">Mi horario · Su horario</span>' : ''}`;
+    if (overview) overview.innerHTML = calendarView === 'agenda'
+      ? `<span class="schedule-overview__item"><b>${visibleItems.length}</b> ${visibleItems.length === 1 ? 'actividad' : 'actividades'} en agenda</span>${mode === 'both' ? '<span class="schedule-overview__item schedule-overview__item--shared">Mi horario · Su horario</span>' : ''}`
+      : '';
     if (calendarView === 'month') {
       q('[data-schedule-grid]').className = 'schedule-month-grid';
       q('[data-schedule-grid]').innerHTML = dates.map(date => {
@@ -185,6 +209,18 @@ export function mountScheduleTabs(page) {
       }).join('');
       return;
     }
+    if (calendarView === 'agenda') {
+      q('[data-schedule-grid]').className = 'schedule-agenda';
+      const agendaItems = weekDates().flatMap(date => rows
+        .flatMap(row => occurrencesForRange(row, date, date).map(item => ({ ...item, owner: ownSchedule(row) ? 'Mi horario' : 'Su horario' }))))
+        .sort((a, b) => `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`));
+      const now = todayISO();
+      const nowItems = agendaItems.filter(item => item.date === now && clockMinutes(item.start_time) <= clockMinutes(timeInSpain()) && clockMinutes(item.end_time) >= clockMinutes(timeInSpain()));
+      const nowPanel = `<section class="schedule-now-summary"><span class="ag-eyebrow">Ahora</span><div class="schedule-now-summary__items">${nowItems.length ? nowItems.map(item => `<span><b>${esc(item.title)}</b><small>${esc(item.owner)} · hasta ${esc(item.end_time.slice(0, 5))}</small></span>`).join('') : '<span><b>Sin actividades programadas ahora</b><small>La ausencia de una actividad no indica disponibilidad.</small></span>'}</div></section>`;
+      const list = agendaItems.length ? agendaItems.map(item => `<button type="button" class="schedule-agenda-item" data-schedule-id="${esc(item.id || '')}" style="--schedule-color:${esc(scheduleColor(item))}"><span class="schedule-agenda-item__time">${esc(item.start_time.slice(0, 5))}<small>${esc(item.end_time.slice(0, 5))}</small></span><span class="schedule-agenda-item__body"><b>${esc(item.title)}</b><small>${esc(item.owner)} · ${esc(item.date)}</small></span></button>`).join('') : '<span class="schedule-empty">No hay actividades registradas en este periodo.</span>';
+      q('[data-schedule-grid]').innerHTML = `${nowPanel}<div class="schedule-agenda-list">${list}</div>`;
+      return;
+    }
     q('[data-schedule-grid]').className = `schedule-grid is-${calendarView}-view${mode === 'both' ? ' is-both-mode' : ''}`;
     const timelineRows = rows.filter(row => row.start_time && row.end_time);
     const earliest = timelineRows.reduce((value, row) => Math.min(value, clockMinutes(row.start_time)), GRID_MAX_END_MINUTES);
@@ -193,40 +229,38 @@ export function mountScheduleTabs(page) {
     const timelineEnd = Math.min(22 * 60, Math.max(16 * 60, Math.ceil(latest / 60) * 60));
     const timelineHours = Math.max(1, (timelineEnd - timelineStart) / 60);
     const timeLabels = Array.from({ length: timelineHours + 1 }, (_, index) => `<span>${String((timelineStart / 60) + index).padStart(2, '0')}:00</span>`).join('');
-    const renderTrack = (date, trackRows, label) => {
+    const renderTrack = (date, trackRows, label, showNowLine = true) => {
       const items = trackRows.flatMap(row => occurrencesForRange(row, date, date));
-      const events = items.map(item => {
+      const groupedItems = items.sort((a, b) => a.start_time.localeCompare(b.start_time)).reduce((groups, item) => {
+        const previous = groups[groups.length - 1];
+        if (previous && previous.title === item.title && previous.end_time === item.start_time && previous.id === item.id) {
+          previous.end_time = item.end_time;
+          previous.sessionCount += 1;
+          previous.groupIds.push(item.id);
+        } else groups.push({ ...item, sessionCount: 1, groupIds: [item.id] });
+        return groups;
+      }, []);
+      const events = groupedItems.map(item => {
         const start = Math.max(timelineStart, clockMinutes(item.start_time));
         const end = Math.min(timelineEnd, clockMinutes(item.end_time));
         const top = Math.max(0, (start - timelineStart) / 60 * GRID_HOUR_HEIGHT);
         const height = Math.max(30, (end - start) / 60 * GRID_HOUR_HEIGHT);
-        return `<button type="button" class="schedule-event" data-schedule-id="${esc(item.id || '')}" style="--event-top:${top}px;--event-height:${height}px;--schedule-color:${esc(scheduleColor(item))}"><strong>${esc(item.title)}</strong><small>${esc(item.start_time.slice(0, 5))}–${esc(item.end_time.slice(0, 5))}</small></button>`;
+        return `<button type="button" class="schedule-event${item.sessionCount > 1 ? ' is-grouped' : ''}" data-schedule-id="${esc(item.id || '')}" data-schedule-group="${esc(item.groupIds.join(','))}" style="--event-top:${top}px;--event-height:${height}px;--schedule-color:${esc(scheduleColor(item))}"><strong>${esc(item.title)}</strong><small>${esc(item.start_time.slice(0, 5))}–${esc(item.end_time.slice(0, 5))}${item.sessionCount > 1 ? ` · ${item.sessionCount} sesiones consecutivas` : ''}</small></button>`;
       }).join('');
-      return `<div class="schedule-track">${label ? `<div class="schedule-track__label">${label}</div>` : ''}<div class="schedule-column__body">${nowInTimeline(date, timelineStart, timelineEnd)}${events || '<span class="schedule-empty">—</span>'}</div></div>`;
+      return `<div class="schedule-track">${label ? `<div class="schedule-track__label">${label}</div>` : ''}<div class="schedule-column__body">${showNowLine ? nowInTimeline(date, timelineStart, timelineEnd) : ''}${events || '<span class="schedule-empty">—</span>'}</div></div>`;
     };
-    const cells = dates.map((date, index) => {
+    const cells = dates.map(date => {
       const dayLabel = DAY_NAMES[(new Date(`${date}T12:00:00Z`).getUTCDay() || 7) - 1];
       const isToday = date === todayISO();
       if (mode === 'both') {
         const mine = rows.filter(ownSchedule);
         const partner = rows.filter(row => !ownSchedule(row));
-        return `<div class="schedule-day-column schedule-day-column--both${isToday ? ' is-today' : ''}"><div class="schedule-column__head"><b>${dayLabel}</b><span>${date.slice(8)}</span></div><div class="schedule-parallel">${renderTrack(date, mine, 'Mi horario')}${renderTrack(date, partner, 'Su horario')}</div></div>`;
+        return `<div class="schedule-day-column schedule-day-column--both${isToday ? ' is-today' : ''}"><div class="schedule-column__head"><b>${dayLabel}</b><span>${date.slice(8)}</span></div><div class="schedule-parallel">${renderTrack(date, mine, 'Mi horario', true)}${renderTrack(date, partner, 'Su horario', false)}</div></div>`;
       }
       return `<div class="schedule-day-column${isToday ? ' is-today' : ''}"><div class="schedule-column__head"><b>${dayLabel}</b><span>${date.slice(8)}</span></div>${renderTrack(date, rows, '')}</div>`;
     }).join('');
     q('[data-schedule-grid]').style.setProperty('--schedule-grid-hours', timelineHours);
     q('[data-schedule-grid]').innerHTML = `<div class="schedule-time-gutter" aria-hidden="true">${timeLabels}</div>${cells}`;
-  }
-
-  function paintAvailability() {
-    const start = week;
-    const end = dayAt(week, 6);
-    const explicit = availability.filter(item => item.status === 'available').map(item => ({ date: item.day, start_time: item.start_time, end_time: item.end_time, status: item.status }));
-    const busy = schedules.flatMap(row => occurrencesForRange(row, start, end));
-    const common = commonFreeIntervals({ rangeStart: start, rangeEnd: end, schedules: busy, confirmed: explicit });
-    q('[data-availability-list]').innerHTML = common.length
-      ? common.map(item => `<article class="availability-item"><b>${esc(item.date)}</b><span>${esc(item.start_time)}–${esc(item.end_time)}</span><small>Disponibilidad confirmada</small></article>`).join('')
-      : '<div class="schedule-empty-state"><b>Aún no hay intervalos comunes confirmados</b><p>Indicar un periodo disponible ayuda a encontrar momentos sin asumir que todos los huecos están libres.</p></div>';
   }
 
   function formHTML(row = null) {
@@ -277,15 +311,6 @@ export function mountScheduleTabs(page) {
     });
   }
 
-  function openAvailabilityForm() {
-    const wrap = q('[data-availability-form]');
-    wrap.hidden = false;
-    wrap.innerHTML = `<form class="schedule-editor"><div class="schedule-editor__row"><label>Día<input name="day" type="date" value="${todayISO()}" required></label><label>Inicio<input name="start_time" type="time" value="17:00" required></label><label>Fin<input name="end_time" type="time" value="19:00" required></label></div><label>Estado<select name="status"><option value="available">Disponible</option><option value="unavailable">No disponible</option></select></label><div class="schedule-editor__actions"><button type="button" class="btn-soft" data-availability-cancel>Cancelar</button><button type="submit" class="btn">Guardar</button></div></form>`;
-    const form = wrap.querySelector('form');
-    form.onsubmit = async event => { event.preventDefault(); try { await saveAvailability(Object.fromEntries(new FormData(form))); wrap.hidden = true; await load(); } catch { /* el estado de error queda en la recarga */ } };
-    form.querySelector('[data-availability-cancel]').onclick = () => { wrap.hidden = true; };
-  }
-
   function exportVisibleSchedules() {
     const rows = schedules.filter(visible);
     const blob = new Blob([exportICS(rows.map(row => ({ ...row, starts_on: row.starts_on, start_time: row.start_time, end_time: row.end_time })))], { type: 'text/calendar;charset=utf-8' });
@@ -325,19 +350,19 @@ export function mountScheduleTabs(page) {
   }
 
   async function load() {
-    const [scheduleResult, categoryResult, availabilityResult] = await Promise.all([listSchedules(), listCategories(), listAvailability(week, dayAt(week, 6))]);
+    const [scheduleResult, categoryResult] = await Promise.all([listSchedules(), listCategories()]);
     if (!active) return;
     schedules = scheduleResult.schedules || [];
     categories = categoryResult.categories || [];
-    availability = availabilityResult.availability || [];
     const mine = schedules.filter(ownSchedule);
     setShareFeedback({ shared: mine.length > 0 && mine.every(row => row.visibility === 'details'), pending: Boolean(scheduleResult.offline), empty: !mine.length });
+    paintDateStrip();
     paintWeek();
-    paintAvailability();
     if (scheduleResult.offline) note('Mostrando el último horario guardado. Se sincronizará al recuperar la conexión.');
   }
 
   function setTab(tab) {
+    page.classList.toggle('is-schedule-tab', tab === 'schedule');
     for (const button of shell.querySelectorAll('[data-schedule-tab]')) button.setAttribute('aria-selected', String(button.dataset.scheduleTab === tab));
     for (const panel of shell.querySelectorAll('[data-schedule-panel]')) panel.hidden = panel.dataset.schedulePanel !== tab;
     hideCalendar(page, tab !== 'calendar');
@@ -346,8 +371,9 @@ export function mountScheduleTabs(page) {
 
   shell.addEventListener('click', async event => {
     const tab = event.target.closest('[data-schedule-tab]'); if (tab) { setTab(tab.dataset.scheduleTab); return; }
-    const modeButton = event.target.closest('[data-schedule-mode]'); if (modeButton) { mode = modeButton.dataset.scheduleMode; shell.querySelectorAll('[data-schedule-mode]').forEach(item => item.setAttribute('aria-pressed', String(item === modeButton))); paintWeek(); return; }
-    const viewButton = event.target.closest('[data-schedule-view]'); if (viewButton) { calendarView = viewButton.dataset.scheduleView; week = calendarView === 'day' ? todayISO() : monday(week); shell.querySelectorAll('[data-schedule-view]').forEach(item => item.setAttribute('aria-pressed', String(item === viewButton))); void load(); return; }
+    const modeButton = event.target.closest('[data-schedule-mode]'); if (modeButton) { mode = modeButton.dataset.scheduleMode; savePreferences(); shell.querySelectorAll('[data-schedule-mode]').forEach(item => item.setAttribute('aria-pressed', String(item === modeButton))); paintDateStrip(); paintWeek(); return; }
+    const viewButton = event.target.closest('[data-schedule-view]'); if (viewButton) { calendarView = viewButton.dataset.scheduleView; week = calendarView === 'day' ? todayISO() : monday(week); savePreferences(); shell.querySelectorAll('[data-schedule-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.scheduleView === calendarView))); void load(); return; }
+    const dateButton = event.target.closest('[data-schedule-date]'); if (dateButton) { calendarView = 'day'; week = dateButton.dataset.scheduleDate; savePreferences(); shell.querySelectorAll('[data-schedule-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.scheduleView === 'day'))); void load(); return; }
     if (event.target.closest('[data-schedule-share]')) {
       const mine = schedules.filter(ownSchedule);
       const button = q('[data-schedule-share]');
@@ -370,7 +396,6 @@ export function mountScheduleTabs(page) {
     if (event.target.closest('[data-schedule-tools]')) { const trigger = q('[data-schedule-tools]'); const menu = q('[data-schedule-tools-menu]'); menu.hidden = !menu.hidden; trigger.setAttribute('aria-expanded', String(!menu.hidden)); return; }
     if (event.target.closest('[data-schedule-import]')) { q('[data-schedule-file]').click(); return; }
     if (event.target.closest('[data-schedule-export]')) { exportVisibleSchedules(); return; }
-    if (event.target.closest('[data-availability-new]')) { openAvailabilityForm(); return; }
     if (event.target.closest('[data-week-prev]')) { week = calendarView === 'day' ? dayAt(week, -1) : calendarView === 'month' ? addMonths(week, -1) : dayAt(week, -7); void load(); return; }
     if (event.target.closest('[data-week-next]')) { week = calendarView === 'day' ? dayAt(week, 1) : calendarView === 'month' ? addMonths(week, 1) : dayAt(week, 7); void load(); return; }
     if (event.target.closest('[data-week-today]')) { week = calendarView === 'day' ? todayISO() : monday(todayISO()); void load(); return; }

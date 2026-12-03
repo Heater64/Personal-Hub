@@ -56,7 +56,7 @@ const SECTION_PARENT_ANTES = {
   ositos: 'rincon'
 };
 
-const MOBILE_ROOTS_ANTES = ['/', '/rincon', '/sentimientos', '/planes', '/perfil'];
+const MOBILE_ROOTS_ANTES = ['/', '/rincon', '/sentimientos', '/planes', '/perfil', '/maldia'];
 
 const META_ANTES = {
   '/galeria': { label: 'Recuerdos', icon: 'image' },
@@ -207,6 +207,10 @@ test('los grupos contextuales del menú lateral no cambian', () => {
   // Y de dónde sale cada grupo es la ruta, no una lista paralela.
   assert.equal(sidebarGroupFor('/canciones?v=favoritas')?.title, 'Música');
   assert.equal(sidebarGroupFor('/planes'), null, 'Planes es una raíz principal sin grupo contextual');
+});
+
+test('Mal Día conserva el chrome compartido de Sentimientos', () => {
+  assert.equal(isChromeHidden('/maldia'), false, 'Mal Día debe mostrar la navegación compartida');
 });
 
 test('raíces móviles, barra de vuelta y destino de Atrás siguen igual para la usuaria', () => {

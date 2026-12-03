@@ -1,5 +1,6 @@
 import { CATEGORIES } from '../tamp/src/data/openwhen-categories.data.js';
 import { mergeOpenWhenLetters } from '../tamp/src/data/openwhen-seed.data.js';
+import { mergeOpenWhenCategories } from '../tamp/src/utils/openwhen-custom-categories.js';
 import { DEFAULT_RAZONES, normalizeReasons } from '../tamp/src/data/reasons.data.js';
 import { reasonOfDay } from '../tamp/src/utils/pro-insights.js';
 import { OPENWHEN_READ_PREFIX, openWhenReadIds } from '../tamp/src/utils/stats-metrics.js';
@@ -35,6 +36,6 @@ export async function getOpenWhenWidget(db, userId, profile) {
   }
 
   const entry = pending.values().next().value;
-  const category = CATEGORIES.find(item => item.id === entry?.category);
+  const category = mergeOpenWhenCategories(CATEGORIES, content?.categories).find(item => item.id === entry?.category);
   return { pending: pending.size, category: category?.id || '', emoji: category?.emoji || '' };
 }

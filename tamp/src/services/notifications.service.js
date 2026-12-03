@@ -11,7 +11,7 @@ import { getUserPref, setUserPref, getUserId } from '../utils/userStorage.js';
 import { todayISO, hourInSpain } from '../utils/format.js';
 import { supabase } from './supabase.js';
 import { getTodayNovelties, getNoveltyNotificationRoute } from './novelties.service.js';
-import { CATEGORIES, loadAllOpenWhenLetters } from '../data/openwhen.data.js';
+import { loadAllOpenWhenCatalog } from '../data/openwhen.data.js';
 import { normalizeNotificationRoute } from '../utils/notification-route.js';
 import { readSeenCategories, readSeenUpdates } from '../utils/openwhen-categories.js';
 import { urlBase64ToUint8Array, subscriptionKeyChanged } from '../utils/push-key.js';
@@ -686,7 +686,8 @@ export async function notifyNewOpenWhenLetters() {
 
   // Incluye también las cartas personalizadas creadas desde el Admin.
   // Los borradores «pronto» no se anuncian: todavía no tienen texto.
-  const all = await loadAllOpenWhenLetters();
+  const catalog = await loadAllOpenWhenCatalog();
+  const all = catalog.letters;
   const ready = all.filter(l => l.status !== 'pronto');
   const fresh = ready.filter(l => !seen.includes(l.id) && !announced.includes(l.id));
 
@@ -707,7 +708,7 @@ export async function notifyNewOpenWhenLetters() {
     const freshCatId = seenCats
       ? fresh.find(l => l.category && !seenCats.includes(l.category))?.category
       : null;
-    const freshCat = freshCatId ? CATEGORIES.find(c => c.id === freshCatId)?.title : '';
+    const freshCat = freshCatId ? catalog.categories.find(c => c.id === freshCatId)?.title : '';
     const cuantas = fresh.length === 1 ? 'una carta' : `${fresh.length} cartas`;
 
     title = freshCatId ? 'Open When nueva 🗂️' : 'Open When actualizada 💌';

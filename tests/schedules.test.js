@@ -121,9 +121,26 @@ test('horarios ofrece vistas de día, semana y mes y agrupa las acciones secunda
   assert.match(page, /data-schedule-view="day"/);
   assert.match(page, /data-schedule-view="week"/);
   assert.match(page, /data-schedule-view="month"/);
+  assert.match(page, /data-schedule-view="agenda"/);
   assert.match(page, /data-schedule-tools-menu/);
   assert.match(styles, /\.schedule-month-grid/);
   assert.match(styles, /\.schedule-tools__menu/);
+});
+
+test('horarios adapta la vista inicial al móvil, recuerda preferencias y ofrece agenda', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  const styles = await readFile(path.join(root, 'tamp', 'src', 'styles', 'schedules.css'), 'utf8');
+  assert.match(page, /matchMedia\?\.\('\(max-width: 720px\)'\)/);
+  assert.match(page, /tamp\.schedule\.preferences/);
+  assert.match(page, /data-schedule-date-strip/);
+  assert.match(page, /schedule-now-summary/);
+  assert.match(page, /La ausencia de una actividad no indica disponibilidad/);
+  assert.match(styles, /\.schedule-date-strip/);
+  assert.match(styles, /\.schedule-agenda-item/);
+  assert.match(styles, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /schedule-toolbar > \.schedule-segment:nth-child\(2\).*button\[aria-pressed="true"\]/s);
 });
 
 test('la vista Día empieza en la fecha real de hoy', async () => {
@@ -149,6 +166,8 @@ test('la cuadrícula de horarios coloca las actividades sobre una línea tempora
   assert.match(page, /schedule-grid-hours/);
   assert.match(styles, /--schedule-grid-hours/);
   assert.match(page, /schedule-now-line/);
+  assert.match(page, /renderTrack\(date, mine, 'Mi horario', true\)/);
+  assert.match(page, /renderTrack\(date, partner, 'Su horario', false\)/);
   assert.match(styles, /\.schedule-now-line/);
   assert.match(page, /scheduleColor/);
   assert.match(page, /'geografia i història': 'var\(--schedule-subject-geography\)'/);
@@ -168,11 +187,16 @@ test('la cuadrícula de horarios coloca las actividades sobre una línea tempora
   assert.match(page, /data-schedule-overview/);
   assert.match(page, /is-outside-month/);
   assert.match(page, /renderTrack/);
+  assert.match(page, /sesiones consecutivas/);
+  assert.match(page, /data-schedule-group/);
   assert.match(styles, /\.schedule-share-button\.is-shared/);
   assert.match(styles, /\.schedule-share-button\.is-pending/);
   assert.match(styles, /\.schedule-grid\.is-both-mode/);
   assert.match(styles, /\.schedule-parallel/);
   assert.match(styles, /\.schedule-overview/);
+  assert.match(styles, /\.schedule-event\.is-grouped/);
+  assert.match(styles, /overflow-y: visible/);
+  assert.match(styles, /touch-action: pan-y/);
   assert.match(styles, /\.schedule-event:focus-visible/);
   assert.match(page, /se sincronizará con tu pareja al recuperar la conexión/);
   assert.match(page, /value="details">Compartida con mi pareja/);
@@ -194,7 +218,7 @@ test('la migración mantiene el aislamiento y las tres capas de calendario', asy
   assert.match(migration, /visibility <> 'private'/);
   assert.match(page, /data-schedule-tab="calendar"/);
   assert.match(page, /data-schedule-tab="schedule"/);
-  assert.match(page, /data-schedule-tab="availability"/);
+  assert.doesNotMatch(page, /data-schedule-tab="availability"/);
   assert.match(home, /listSchedules/);
   assert.match(home, /homeTodayScheduleSlot/);
   assert.match(home, /home-schedule-card__eyebrow">Nuestro día</);

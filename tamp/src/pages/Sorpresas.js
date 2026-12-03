@@ -182,6 +182,7 @@ export function SorpresasPage(router) {
   let budgetMonth = todayISO().slice(0, 7);
   let agendaMode = 'lista';
   let agendaMonth = todayISO().slice(0, 7);
+  let deliveryCelebrationId = null;
 
   const caps = {
     gift: false,
@@ -210,7 +211,6 @@ export function SorpresasPage(router) {
             ${icon('lock', 13)}<span class="srp-privacy__text">Solo tú</span>
           </span>
           <button type="button" class="icon-btn srp-head__more" data-more aria-label="Más opciones" title="Más opciones">${icon('more', 19)}</button>
-          <button type="button" class="btn btn--sm srp-head__new" data-new-gift>${icon('plus', 15)}<span>Nueva</span></button>
         `,
       })}
     </div>
@@ -317,7 +317,7 @@ export function SorpresasPage(router) {
     const inner = screen !== 'tabs';
     page.classList.toggle('srp-page--inner', inner);
     headEl.hidden = false;
-    summaryEl.hidden = inner || !loaded;
+    summaryEl.hidden = true;
     tabsEl.hidden = inner || !loaded;
     syncTabs();
     if (loaded) drawSummary();
@@ -357,6 +357,31 @@ export function SorpresasPage(router) {
       </span>
       <span class="srp-summary__go" aria-hidden="true">${icon('chev', 16)}</span>
     `;
+  }
+
+  function editorialHero(kind) {
+    if (kind === 'personas') {
+      return `<section class="srp-editorial srp-editorial--people">
+        <div class="srp-editorial__copy"><span class="srp-editorial__eyebrow">PERSONAS ESPECIALES</span><h2>¿Para quién?</h2><p>Guarda lo que hace especial a cada persona para preparar detalles que encajen de verdad.</p></div>
+        <span class="srp-editorial__art" aria-hidden="true">${giftArt('persona', { size: 78 })}</span>
+      </section>`;
+    }
+    if (kind === 'agenda') {
+      return `<section class="srp-editorial srp-editorial--agenda">
+        <div class="srp-editorial__copy"><span class="srp-editorial__eyebrow">FECHAS PARA RECORDAR</span><h2>Próximas ocasiones</h2><p>Una línea temporal tranquila para saber cuándo preparar la siguiente sorpresa.</p></div>
+        <span class="srp-editorial__art" aria-hidden="true">${giftArt('agenda-regalos', { size: 78 })}</span>
+      </section>`;
+    }
+    const summary = giftSummary(rows);
+    return `<section class="srp-editorial srp-editorial--gifts">
+      <div class="srp-editorial__copy"><span class="srp-editorial__eyebrow">PEQUEÑOS GRANDES DETALLES</span><h2>Mis sorpresas</h2><p>Ideas, regalos y fechas importantes guardados en un espacio solo para ti.</p></div>
+      <span class="srp-editorial__art" aria-hidden="true">${giftArt('regalo', { size: 82 })}</span>
+      <button type="button" class="srp-editorial__stats" data-summary aria-label="Abrir presupuesto y estadísticas">
+        <span><b>${summary.pendingCount}</b><small>Pendientes</small></span><i aria-hidden="true"></i>
+        <span><b>${caps.gift ? esc(fmtEur(summary.planned)) : '—'}</b><small>Importe previsto</small></span><i aria-hidden="true"></i>
+        <span><b>${summary.boughtCount}</b><small>Comprados</small></span>
+      </button>
+    </section>`;
   }
 
   function viewForScreen() {
@@ -461,6 +486,7 @@ export function SorpresasPage(router) {
 
   function giftsView() {
     const wrap = h('div', { class: 'srp-view' });
+    wrap.innerHTML = editorialHero('regalos');
 
     if (!rows.some(isLive) && !rows.some(row => row.archived_at || row.removed_at)) {
       wrap.innerHTML = emptyBlock({
@@ -475,8 +501,9 @@ export function SorpresasPage(router) {
     const activeSort = GIFT_SORTS.find(item => item.id === sort);
     const isFiltered = filter !== 'todos' || !!query.trim() || personFilter !== 'todas';
 
-    wrap.innerHTML = `
+    wrap.insertAdjacentHTML('beforeend', `
       <div class="srp-toolbar">
+        <div class="srp-toolbar__title"><span class="srp-toolbar__eyebrow">COLECCIÓN</span><h3>Mis regalos</h3></div>
         <label class="srp-search">
           ${icon('search', 17)}
           <input type="search" id="srpSearch" placeholder="Buscar regalo, persona u ocasión…" aria-label="Buscar regalos" autocomplete="off" value="${esc(query)}">
@@ -485,11 +512,12 @@ export function SorpresasPage(router) {
           ${icon('filter', 17)}<span>Filtros</span>
           ${isFiltered ? '<span class="srp-filter-btn__dot" aria-hidden="true"></span>' : ''}
         </button>
+        <button type="button" class="srp-filter-btn srp-toolbar__add" data-new-gift>${icon('plus', 16)}<span>Añadir</span></button>
       </div>
       <div class="srp-active-filters" id="srpActiveFilters"></div>
       <p class="srp-count" id="srpCount" role="status" aria-live="polite"></p>
       <div class="srp-list" id="srpGiftList"></div>
-    `;
+    `);
 
     const search = wrap.querySelector('#srpSearch');
     search.addEventListener('input', () => {
@@ -707,10 +735,19 @@ export function SorpresasPage(router) {
 
   async function updateStatus(gift, state) {
     try {
-      await writeEntry('surprise', { state: storableState(state) }, gift);
+      const nextState = storableState(state);
+      await writeEntry('surprise', { state: nextState }, gift);
+      deliveryCelebrationId = nextState === 'entregado' ? gift.id : null;
       closeSheets();
-      toast(`Estado: ${statusOf({ state: storableState(state) }).label}`);
+      toast(`Estado: ${statusOf({ state: nextState }).label}`);
       await load();
+      if (deliveryCelebrationId === gift.id) {
+        window.setTimeout(() => {
+          if (deliveryCelebrationId !== gift.id) return;
+          deliveryCelebrationId = null;
+          if (active) draw();
+        }, 2200);
+      }
     } catch (error) {
       toast(error?.message?.includes('otro dispositivo') ? error.message : 'No se pudo cambiar el estado');
     }
@@ -760,6 +797,9 @@ export function SorpresasPage(router) {
           ? `<div class="srp-detail__photo"><img src="${photo}" alt="Foto de ${esc(gift.title)}"></div>`
           : `<div class="srp-detail__art">${giftArt(meta.art, { size: 96 })}</div>`
       }
+      ${deliveryCelebrationId === gift.id && gift.state === 'entregado'
+        ? `<div class="srp-delivery" role="status" aria-live="polite"><span class="srp-delivery__sparkles" aria-hidden="true">✦　·　✧</span><b>Detalle entregado</b><span>Qué bonito haberlo preparado.</span></div>`
+        : ''}
       <div class="srp-detail__title">
         <h3>${esc(gift.title)}</h3>
         <span class="srp-pill is-${meta.tone}">${esc(meta.label)}</span>
@@ -1304,6 +1344,7 @@ export function SorpresasPage(router) {
 
   function peopleView() {
     const wrap = h('div', { class: 'srp-view' });
+    wrap.innerHTML = editorialHero('personas');
 
     if (!caps.people) {
       wrap.innerHTML = `
@@ -1324,7 +1365,7 @@ export function SorpresasPage(router) {
       return wrap;
     }
 
-    wrap.innerHTML = `
+      wrap.insertAdjacentHTML('beforeend', `
       <div class="srp-toolbar">
         <label class="srp-search">
           ${icon('search', 17)}
@@ -1334,7 +1375,7 @@ export function SorpresasPage(router) {
       </div>
       <p class="srp-count" id="srpPeopleCount"></p>
       <div class="srp-people-list" id="srpPeopleList"></div>
-    `;
+      `);
 
     const search = wrap.querySelector('#srpPeopleSearch');
     const list = wrap.querySelector('#srpPeopleList');
@@ -1743,12 +1784,13 @@ export function SorpresasPage(router) {
 
   function agendaView() {
     const wrap = h('div', { class: 'srp-view srp-agenda' });
+    wrap.innerHTML = editorialHero('agenda');
     const today = todayISO();
     // Solo personas: cumpleaños y fechas propias. Los regalos y sus fechas
     // de entrega se consultan en la pestaña Regalos.
     const events = peopleOccasions({ people, today });
 
-    wrap.innerHTML = `
+    wrap.insertAdjacentHTML('beforeend', `
       <p class="srp-agenda__intro">Cumpleaños y fechas de tus personas, en orden. Los regalos viven en su propia pestaña.</p>
       <div class="srp-agenda__head">
         <div class="srp-seg" role="group" aria-label="Vista de la agenda">
@@ -1766,7 +1808,7 @@ export function SorpresasPage(router) {
         }
       </div>
       <div id="srpAgendaBody"></div>
-    `;
+    `);
 
     const body = wrap.querySelector('#srpAgendaBody');
 

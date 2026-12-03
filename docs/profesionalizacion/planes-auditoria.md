@@ -23,3 +23,17 @@
 | Permisos compartidos | Implementado, pero no verificado | SQL 053 define RLS por `current_couple_id()` y escritura autenticada; migración aún no aplicada. |
 
 La migración `sql/053_planes.sql` está preparada pero no aplicada remotamente por seguridad. Compilar no se considera verificación funcional; las verificaciones pendientes requieren una sesión autenticada de pruebas, dos cuentas autorizadas y, para compartir, dos dispositivos Android físicos.
+
+## Refinamiento UX/UI — 2026-12-03
+
+Se revisó la pantalla principal en navegador local a viewport móvil de 480 CSS px. La dirección elegida mantiene Planes como una herramienta de organización y descubrimiento: el bloque «¿Qué vamos a hacer hoy?» conserva el protagonismo, pero recupera una ilustración ambiental compacta en móvil y reduce su altura; las colecciones siguen siendo el acceso rápido al contenido; las tarjetas sin imagen reciben una ambientación sutil basada en su categoría.
+
+Se ajustaron los objetivos táctiles de pestañas, búsqueda, filtros, favoritos y acciones secundarias a 44 px sin cambiar rutas, datos, permisos ni acciones existentes. La comprobación post-cambio en escritorio queda pendiente porque la automatización del navegador no pudo determinar con seguridad la URL de la ventana Edge; las pruebas automatizadas y el build sí pasan.
+
+## Rediseño integral — 2026-12-03
+
+La pantalla principal ahora sigue la secuencia «Descubrir → Guardar → Organizar → Elegir → Vivir → Recordar» sin crear un calendario paralelo. La cabecera usa «MOMENTOS POR VIVIR» y «Nuestros planes»; «Próximamente» se calcula únicamente desde `planned_day`; «Sin clasificar» funciona como bandeja de entrada separada; y la lista se presenta como «Todas nuestras ideas».
+
+Las tarjetas son superficies pulsables con teclado, favorito y menú contextual para editar/eliminar; se retiraron las acciones permanentes de «Ver detalle» y «Editar». El selector diario usa preguntas naturales para entorno, presupuesto, tiempo, categoría y favoritas, muestra cuántas ideas encajan y conserva la elección sin repetir inmediatamente la anterior. Los criterios de presupuesto gratuito y desconocido se distinguen en el filtrado.
+
+La integración de guardado rápido desde enlaces compartidos y la asociación explícita de recuerdos con Galería siguen usando los servicios existentes y no se duplican en esta iteración. Suite `npm test`: 657/657; build y lint pasan. La revisión visual posterior en escritorio queda pendiente por la limitación del controlador Edge; no se modificaron datos reales.

@@ -205,6 +205,143 @@ test('Open When conserva objetivos de 44 px para acciones y medios', async () =>
   assert.match(css, /\.ow-card-action-btn:focus-visible\s*\{[^}]*outline:\s*2px solid/);
 });
 
+test('Open When apila las cartas en una sola columna en móvil', async () => {
+  const css = await readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8');
+
+  assert.ok(
+    css.includes('@media(max-width:520px){.ow-cats{grid-template-columns:1fr}.ow-grid{grid-template-columns:1fr}'),
+    'la regla móvil de Open When debe apilar la cuadrícula'
+  );
+});
+
+test('Open When usa una cabecera principal compacta con contadores reales', async () => {
+  const [page, css] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8'),
+  ]);
+
+  assert.match(page, /class="ow-landing-head"/);
+  assert.match(page, /class="ow-landing-back[^"]*"[^>]*data-landing-back/);
+  assert.match(page, /class="ow-landing-create"[^>]*data-new-letter/);
+  assert.match(page, /PARA CADA MOMENTO/);
+  assert.match(page, /id="ow-landing-title">Open When/);
+  assert.match(page, /Cartas disponibles/);
+  assert.match(page, /Por descubrir/);
+  assert.match(page, /Leídas/);
+  assert.match(page, /Math\.max\(0, list\.length - n\)/);
+  assert.doesNotMatch(page, /Una carta para cada momento/);
+  assert.doesNotMatch(page, /data-explore/);
+  assert.match(css, /\.ow-landing-head\s*\{/);
+  assert.match(css, /\.ow-landing-stats\s*\{/);
+  assert.match(css, /\.ow-landing-art.*ow-envelope/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+test('Open When conserva categorías y borradores fuera de la cabecera', async () => {
+  const page = await readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8');
+
+  assert.match(page, /id="owCategories"/);
+  assert.match(page, /cats\.map\(catCard\)/);
+  assert.match(page, /data-drafts/);
+  assert.match(page, /Mis borradores/);
+});
+
+test('Open When permite preparar una categoría nueva desde el editor admin', async () => {
+  const [page, css, db] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8'),
+    readFile(path.resolve('tamp/src/services/db.service.js'), 'utf8'),
+  ]);
+
+  assert.match(page, /ow-category-add-trigger/);
+  assert.match(page, /owNewCategoryTitle/);
+  assert.match(page, /owNewCategoryEmoji/);
+  assert.match(page, /owNewCategoryTagline/);
+  assert.match(page, /customCategoryIdFor/);
+  assert.match(page, /saveOpenWhenCatalog\(nextCustom, savedCategories\)/);
+  assert.match(page, /if \(!userStore\.isAdmin\) return;/);
+  assert.match(db, /async function getOpenWhenCatalog\(\)/);
+  assert.match(db, /async function saveOpenWhenCatalog\(customLetters, customCategories = \[\]\)/);
+  assert.match(css, /\.ow-new-category-panel\s*\{/);
+  assert.match(css, /\.ow-category-confirm\s*\{/);
+});
+
+test('Open When usa sobres temáticos y comunica lectura con la ilustración', async () => {
+  const [page, css] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8'),
+  ]);
+
+  assert.match(page, /visualThemeFor\(letter\)/);
+  assert.match(page, /class="ow-card ow-card--\$\{visualTheme\}/);
+  assert.doesNotMatch(page, /ow-card__seen/);
+  assert.match(css, /\.ow-envelope--closed \.ow-env-paper/);
+  assert.match(css, /\.ow-envelope--open \.ow-env-flap/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+test('Open When mantiene la tarjeta pulsable sin abrir al tocar controles internos', async () => {
+  const page = await readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8');
+
+  assert.match(page, /<article class="ow-card ow-card--\$\{visualTheme\}[^>]*data-open="\$\{letter\.id\}"[^>]*tabindex="0"/);
+  assert.match(page, /const admin = e\.target\.closest\('\.ow-card__admin'\)/);
+  assert.match(page, /const card = e\.target\.closest\('\.ow-card\[data-open\]'\)/);
+  assert.match(page, /e\.target\.closest\('button,summary,a,details'\)/);
+});
+
+test('Open When usa una cabecera de categoría única y distribución persistente', async () => {
+  const [page, css] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8'),
+  ]);
+
+  assert.match(page, /class="ow-category-topbar"/);
+  assert.match(page, /class="ow-category-hero ow-category-hero--\$\{cat\.id\}"/);
+  assert.match(page, /data-layout="\$\{columns\}"/);
+  assert.match(page, /setUserPref\(OPENWHEN_LAYOUT_KEY/);
+  assert.match(page, /navigator\.vibrate\?\.\(8\)/);
+  assert.match(page, /openwhen-category-active/);
+  assert.doesNotMatch(page, /Nueva en \$\{escapeHtml\(cat\.title\)\}/);
+  assert.match(css, /\.ow-category-topbar\s*\{[^}]*position:\s*sticky/);
+  assert.match(css, /\.ow-category-controls\s*\{[^}]*position:\s*sticky/);
+  assert.match(css, /\.ow-category-hero\s*\{[^}]*--ow-scroll-progress/);
+  assert.match(css, /\.ow-grid--1\s*\{[^}]*grid-template-columns:\s*1fr/);
+});
+
+test('Open When expone un escenario reutilizable para la apertura física del sobre', async () => {
+  const [page, css] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/OpenWhen.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/openwhen.css'), 'utf8'),
+  ]);
+
+  for (const className of [
+    'ow-envelope-stage',
+    'ow-envelope-stage__ambient',
+    'ow-envelope-stage__particles',
+    'ow-envelope-stage__paper',
+    'ow-envelope-stage__back',
+    'ow-envelope-stage__flap-front',
+    'ow-envelope-stage__flap-inner',
+    'ow-envelope-stage__fold-front',
+    'ow-envelope-stage__seal',
+    'ow-envelope-stage__skip',
+  ]) {
+    assert.match(page, new RegExp(className));
+  }
+  assert.match(page, /createOpenWhenEnvelopeAnimation/);
+  assert.match(page, /requestAnimationFrame\(\(\) => revealLetter\(\)\)/);
+  assert.match(page, /data-open-envelope.*revealLetter\(true\)/s);
+  assert.match(page, /data-replay-open/);
+  assert.match(page, /function replayOpening/);
+  assert.match(page, /replayOpening\(replay\.dataset\.replayOpen\)/);
+  assert.match(css, /\.ow-envelope-stage\s*\{[^}]*perspective/);
+  assert.match(css, /\.ow-envelope-stage\.is-unsealing/);
+  assert.match(css, /\.ow-envelope-stage\.is-opening/);
+  assert.match(css, /\.ow-envelope-stage\.is-extracting/);
+  assert.match(css, /\.ow-envelope-stage\.is-expanding/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
 test('Those Eyes conserva un botón de reproducción de 44 px en todos los breakpoints', async () => {
   const css = await readFile(path.resolve('tamp/src/styles/thoseeyes.css'), 'utf8');
   const playButtonRules = [...css.matchAll(/\.thoseeyes-play-btn\s*\{([^}]*)\}/g)]
@@ -230,6 +367,21 @@ test('los controles de Sorpresas reservan objetivos de 44 px', async () => {
   assert.match(rule('\\.srp-search input'), /min-height:\s*44px;/);
   assert.match(rule('\\.srp-gift__more'), /width:\s*44px;/);
   assert.match(rule('\\.srp-gift__more'), /height:\s*44px;/);
+});
+
+test('Sorpresas usa una cabecera editorial y navegación contextual integrada', async () => {
+  const [page, css] = await Promise.all([
+    readFile(path.resolve('tamp/src/pages/Sorpresas.js'), 'utf8'),
+    readFile(path.resolve('tamp/src/styles/sorpresas.css'), 'utf8'),
+  ]);
+  assert.match(page, /srp-editorial--gifts/);
+  assert.match(page, /srp-editorial--people/);
+  assert.match(page, /srp-editorial--agenda/);
+  assert.match(page, /data-new-gift/);
+  assert.match(css, /\.srp-tabs button::after/);
+  assert.match(css, /\.srp-editorial__stats/);
+  assert.match(page, /srp-delivery/);
+  assert.match(css, /prefers-reduced-motion/);
 });
 
 test('las pestañas de Rincón y la búsqueda de Galería reservan 44 px', async () => {
