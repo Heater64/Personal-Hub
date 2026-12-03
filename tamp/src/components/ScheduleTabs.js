@@ -181,14 +181,6 @@ export function mountScheduleTabs(page) {
     return Array.from({ length: 42 }, (_, index) => dayAt(start, index));
   }
   function datesForView() { return calendarView === 'day' ? [week] : calendarView === 'month' ? monthDates() : weekDates(); }
-  function movePeriod(direction) {
-    week = calendarView === 'day'
-      ? dayAt(week, direction)
-      : calendarView === 'month'
-        ? addMonths(week, direction)
-        : dayAt(week, direction * 7);
-    void load();
-  }
   function labelForView(dates) {
     if (calendarView === 'day') return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${dates[0]}T12:00:00Z`));
     if (calendarView === 'month') return new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(new Date(`${dates[15]}T12:00:00Z`));
@@ -378,7 +370,6 @@ export function mountScheduleTabs(page) {
   }
 
   shell.addEventListener('click', async event => {
-    if (Date.now() < ignoreClickUntil) return;
     const tab = event.target.closest('[data-schedule-tab]'); if (tab) { setTab(tab.dataset.scheduleTab); return; }
     const modeButton = event.target.closest('[data-schedule-mode]'); if (modeButton) { mode = modeButton.dataset.scheduleMode; savePreferences(); shell.querySelectorAll('[data-schedule-mode]').forEach(item => item.setAttribute('aria-pressed', String(item === modeButton))); paintDateStrip(); paintWeek(); return; }
     const viewButton = event.target.closest('[data-schedule-view]'); if (viewButton) { calendarView = viewButton.dataset.scheduleView; week = calendarView === 'day' ? todayISO() : monday(week); savePreferences(); shell.querySelectorAll('[data-schedule-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.scheduleView === calendarView))); void load(); return; }
@@ -405,8 +396,8 @@ export function mountScheduleTabs(page) {
     if (event.target.closest('[data-schedule-tools]')) { const trigger = q('[data-schedule-tools]'); const menu = q('[data-schedule-tools-menu]'); menu.hidden = !menu.hidden; trigger.setAttribute('aria-expanded', String(!menu.hidden)); return; }
     if (event.target.closest('[data-schedule-import]')) { q('[data-schedule-file]').click(); return; }
     if (event.target.closest('[data-schedule-export]')) { exportVisibleSchedules(); return; }
-    if (event.target.closest('[data-week-prev]')) { movePeriod(-1); return; }
-    if (event.target.closest('[data-week-next]')) { movePeriod(1); return; }
+    if (event.target.closest('[data-week-prev]')) { week = calendarView === 'day' ? dayAt(week, -1) : calendarView === 'month' ? addMonths(week, -1) : dayAt(week, -7); void load(); return; }
+    if (event.target.closest('[data-week-next]')) { week = calendarView === 'day' ? dayAt(week, 1) : calendarView === 'month' ? addMonths(week, 1) : dayAt(week, 7); void load(); return; }
     if (event.target.closest('[data-week-today]')) { week = calendarView === 'day' ? todayISO() : monday(todayISO()); void load(); return; }
     const eventButton = event.target.closest('[data-schedule-id]');
     if (eventButton) {
@@ -416,27 +407,6 @@ export function mountScheduleTabs(page) {
   });
 
   q('[data-schedule-file]').addEventListener('change', event => { if (event.target.files?.[0]) previewICS(event.target.files[0]); event.target.value = ''; });
-  let swipeStart = null;
-  let ignoreClickUntil = 0;
-  const swipeSurface = q('.schedule-grid-wrap');
-  const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const finishSwipe = event => {
-    if (!swipeStart || event.pointerId !== swipeStart.pointerId) return;
-    const { x, y } = swipeStart;
-    swipeStart = null;
-    const dx = event.clientX - x;
-    const dy = event.clientY - y;
-    if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
-    ignoreClickUntil = Date.now() + 400;
-    movePeriod(dx < 0 ? 1 : -1);
-    if (!reducedMotion()) window.navigator.vibrate?.(8);
-  };
-  swipeSurface?.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
-    swipeStart = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-  }, { passive: true });
-  swipeSurface?.addEventListener('pointerup', finishSwipe, { passive: true });
-  swipeSurface?.addEventListener('pointercancel', () => { swipeStart = null; }, { passive: true });
   const nowTimer = setInterval(() => { if (active && calendarView !== 'month') paintWeek(); }, 30000);
   const onKeyDown = event => { if (event.key === 'Escape' && fullView) setFullView(false); if (event.key === 'Escape') { const menu = q('[data-schedule-tools-menu]'); if (menu && !menu.hidden) { menu.hidden = true; q('[data-schedule-tools]').setAttribute('aria-expanded', 'false'); } } };
   document.addEventListener('keydown', onKeyDown);

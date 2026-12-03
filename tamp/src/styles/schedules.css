@@ -197,7 +197,7 @@
 .schedule-panel__head p { max-width: 42rem; font-size: var(--fs-sm); }
 .schedule-toolbar { padding-block: var(--sp-10); border-block: 1px solid var(--divider); }
 .schedule-overview { margin-top: var(--sp-12); }
-.schedule-grid-wrap { border-radius: var(--r-md); touch-action: pan-y; overscroll-behavior-x: contain; }
+.schedule-grid-wrap { border-radius: var(--r-md); touch-action: pan-x pan-y; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 .schedule-tabs-shell .schedule-overview:empty { display: none; }
 .schedule-tabs-shell .schedule-grid-wrap { border-radius: 0; }
 .schedule-tabs-shell .schedule-grid { border-color: var(--divider); }
@@ -348,7 +348,7 @@
     overflow-x: auto;
     overflow-y: visible;
     -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
+    touch-action: pan-x pan-y;
   }
   .schedule-tabs-shell .schedule-grid-wrap:has(.schedule-grid.is-day-view) { overflow: visible; }
   .schedule-tabs-shell .schedule-grid.is-day-view { grid-template-columns: 42px minmax(0, 1fr); min-width: 0; border-left: 0; }
