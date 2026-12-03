@@ -143,6 +143,17 @@ test('horarios adapta la vista inicial al móvil, recuerda preferencias y ofrece
   assert.match(styles, /schedule-toolbar > \.schedule-segment:nth-child\(2\).*button\[aria-pressed="true"\]/s);
 });
 
+test('horarios permite cambiar de periodo con un gesto horizontal en móvil', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');
+  const styles = await readFile(path.join(root, 'tamp', 'src', 'styles', 'schedules.css'), 'utf8');
+  assert.match(page, /event\.pointerType !== 'touch' && event\.pointerType !== 'pen'/);
+  assert.match(page, /Math\.abs\(dx\) < 48/);
+  assert.match(page, /movePeriod\(dx < 0 \? 1 : -1\)/);
+  assert.match(page, /prefers-reduced-motion/);
+  assert.match(styles, /\.schedule-grid-wrap \{[^}]*touch-action: pan-y/s);
+});
+
 test('la vista Día empieza en la fecha real de hoy', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const page = await readFile(path.join(root, 'tamp', 'src', 'components', 'ScheduleTabs.js'), 'utf8');

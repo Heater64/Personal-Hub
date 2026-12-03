@@ -733,3 +733,9 @@ El controlador de sobre cubre las cinco fases visuales, reduced motion, fallback
 Se comprobó en navegador local autenticado a 390 CSS px la cabecera editorial de Regalos, tabs integradas, estadísticas reales, búsqueda/filtros, Personas y Agenda. La verificación no activó creación, edición, borrado ni cambios de estado para no escribir datos reales durante la auditoría visual.
 
 `npm test`: 662/662; `npm run build` y ESLint dirigido pasan. `git diff --check` conserva avisos de finales CRLF en bloques locales de `tests/web-accessibility.test.js`; no se reformateó el archivo completo. Pendientes: revisión de escritorio/tema claro, formularios y prueba Android física.
+
+### A-126 — Gesto horizontal de Horarios — 2026-12-03
+
+La navegación de Horarios se probó en `/calendario` a viewport móvil del navegador: la pestaña Horarios monta la cuadrícula semanal y el contenedor expone `touch-action: pan-y` y `overscroll-behavior-x: contain`. La implementación filtra el gesto por eje y umbral, cambia el periodo según Día/Semana/Mes, protege el clic posterior y no vibra cuando el sistema solicita movimiento reducido. La consola no mostró errores.
+
+`tests/schedules.test.js`: 663/663; `npm run build` y ESLint dirigido pasan. No se usaron datos reales ni se escribieron actividades. El viewport de navegador no sustituye una prueba táctil física en Android.
