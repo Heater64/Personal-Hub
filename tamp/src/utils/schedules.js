@@ -142,6 +142,49 @@ export function visibleScheduleRow(row, viewerId) {
   return null;
 }
 
+function scheduleIdentity(row) {
+  return JSON.stringify({
+    author_id: row?.author_id || null,
+    title: row?.title || '',
+    category_id: row?.category_id || null,
+    description: row?.description || '',
+    weekday: row?.weekday || null,
+    start_time: time(row?.start_time),
+    end_time: time(row?.end_time),
+    timezone: row?.timezone || 'Europe/Madrid',
+    starts_on: isoDate(row?.starts_on),
+    ends_on: isoDate(row?.ends_on),
+    recurrence: row?.recurrence || 'weekly',
+    recurrence_days: [...(Array.isArray(row?.recurrence_days) ? row.recurrence_days : [])].map(Number).sort((a, b) => a - b),
+    week_pattern: row?.week_pattern || 'all',
+    reference_date: isoDate(row?.reference_date),
+    season_id: row?.season_id || null,
+    visibility: row?.visibility || SCHEDULE_VISIBILITY.private,
+    color: row?.color || 'coral',
+    icon: row?.icon || 'calendar',
+  });
+}
+
+export function dedupeScheduleRows(rows = []) {
+  const seen = new Set();
+  return (Array.isArray(rows) ? rows : []).filter(row => {
+    const key = scheduleIdentity(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function dedupeScheduleOccurrences(occurrences = []) {
+  const seen = new Set();
+  return (Array.isArray(occurrences) ? occurrences : []).filter(item => {
+    const key = [item?.date || '', item?.author_id || '', item?.title || '', time(item?.start_time), time(item?.end_time)].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function unfoldICS(text) {
   return String(text || '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter(Boolean);
 }

@@ -80,7 +80,7 @@ import {
 import { deleteJourney, listSharedJourneys } from '../services/journeys.service.js';
 import { journeyNotification as formatJourneyNotification } from '../utils/journeys.js';
 import { listSchedules } from '../services/schedules.service.js';
-import { occurrencesForRange } from '../utils/schedules.js';
+import { dedupeScheduleOccurrences, occurrencesForRange } from '../utils/schedules.js';
 
 /** Guarda un widget en segundo plano: si falla, queda el aviso y el Inicio sigue. */
 function trackWidgetSave(promise) {
@@ -557,7 +557,7 @@ function nextDateCard() {
 
 function todayScheduleCard() {
   const today = todayISO();
-  const items = sharedTodaySchedules.flatMap(row => occurrencesForRange(row, today, today));
+  const items = dedupeScheduleOccurrences(sharedTodaySchedules.flatMap(row => occurrencesForRange(row, today, today)));
   const now = timeInSpain();
   const current = items.filter(item => item.start_time.slice(0, 5) <= now && item.end_time.slice(0, 5) > now).sort((a, b) => a.start_time.localeCompare(b.start_time));
   const meId = userStore.getUser()?.id;

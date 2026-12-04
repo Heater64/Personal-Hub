@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { getUserId, getUserPref, setUserPref } from '../utils/userStorage.js';
-import { normalizeScheduleInput, visibleScheduleRow } from '../utils/schedules.js';
+import { dedupeScheduleRows, normalizeScheduleInput, visibleScheduleRow } from '../utils/schedules.js';
 
 const CACHE = 'schedules.cache';
 const QUEUE = 'schedules.queue';
@@ -27,7 +27,7 @@ export const DEFAULT_SCHEDULE_CATEGORIES = Object.freeze([
   { id: 'otros', name: 'Otros', color: 'neutral', icon: 'dots' },
 ]);
 
-export function cachedSchedules() { return read(CACHE, []); }
+export function cachedSchedules() { return dedupeScheduleRows(read(CACHE, [])); }
 function pendingCachedSchedules() {
   return cachedSchedules().filter(row => row?.offline_pending || String(row?.id || '').startsWith('local-'));
 }
@@ -44,7 +44,7 @@ export async function listSchedules() {
       const schedules = (direct.data || []).map(row => visibleScheduleRow(row, viewerId)).filter(Boolean);
       const pending = pendingCachedSchedules();
       if (!schedules.length && pending.length) return { schedules: pending, offline: true, fallback: true, error };
-      const merged = [...schedules, ...pending.filter(local => !schedules.some(remote => remote.id === local.id))];
+      const merged = dedupeScheduleRows([...schedules, ...pending.filter(local => !schedules.some(remote => remote.id === local.id))]);
       write(CACHE, merged);
       return { schedules: merged, offline: false, fallback: true, error };
     }
@@ -53,7 +53,7 @@ export async function listSchedules() {
   const remote = data || [];
   const pending = pendingCachedSchedules();
   if (!remote.length && pending.length) return { schedules: pending, offline: true, error: new Error('El servidor devolvió un horario vacío mientras había cambios pendientes.') };
-  const schedules = [...remote, ...pending.filter(local => !remote.some(item => item.id === local.id))];
+  const schedules = dedupeScheduleRows([...remote, ...pending.filter(local => !remote.some(item => item.id === local.id))]);
   write(CACHE, schedules);
   return { schedules, offline: false };
 }

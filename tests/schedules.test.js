@@ -9,6 +9,8 @@ import {
   occurrencesForRange,
   applyScheduleExceptions,
   commonFreeIntervals,
+  dedupeScheduleRows,
+  dedupeScheduleOccurrences,
   parseICS,
   exportICS,
   visibleScheduleRow,
@@ -65,6 +67,17 @@ test('calcula intervalos comunes sin tratar huecos sin confirmar como disponibil
 test('enmascara el detalle de una actividad compartida como ocupado', () => {
   const row = { id: '1', author_id: 'partner', title: 'Entrenamiento', detail: 'Privado', visibility: SCHEDULE_VISIBILITY.busy };
   assert.deepEqual(visibleScheduleRow(row, 'me'), { ...row, title: 'Ocupado', detail: '' });
+});
+
+test('deduplica reglas de horario idénticas sin ocultar actividades distintas', () => {
+  const duplicate = { ...base, id: 'copy-1', author_id: 'partner' };
+  const distinct = { ...duplicate, id: 'copy-2', description: 'Clase especial' };
+  assert.deepEqual(dedupeScheduleRows([duplicate, { ...duplicate, id: 'copy-3' }, distinct]), [duplicate, distinct]);
+});
+
+test('deduplica ocurrencias visibles repetidas del mismo día', () => {
+  const occurrence = { date: '2026-12-04', author_id: 'partner', title: 'Recreo', start_time: '10:45:00', end_time: '11:15:00' };
+  assert.equal(dedupeScheduleOccurrences([occurrence, { ...occurrence, id: 'copy' }]).length, 1);
 });
 
 test('importa y exporta ICS sin inventar campos', () => {
