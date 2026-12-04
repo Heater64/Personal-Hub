@@ -151,8 +151,19 @@ function rowToEntry(row) {
 function mergeRemoteRows(state, rows) {
   const { historyMap, rowsByDate } = state;
   const remoteDates = new Set();
+  const localSeedsCleared = new Set();
   for (const row of rows || []) {
-    if (row?.date && row.mood) (rowsByDate[row.date] ||= []).push(row);
+    if (row?.date && row.mood) {
+      const currentRows = (rowsByDate[row.date] ||= []);
+      // El historial local se siembra antes de consultar Supabase. Si la
+      // respuesta trae ese mismo día, sus filas son la fuente de verdad y la
+      // semilla local no debe aparecer como un registro adicional sin hora.
+      if (!localSeedsCleared.has(row.date)) {
+        rowsByDate[row.date] = currentRows.filter(entry => entry?.id || entry?.created_at);
+        localSeedsCleared.add(row.date);
+      }
+      rowsByDate[row.date].push(row);
+    }
     if (!row?.date || !row.mood || remoteDates.has(row.date)) continue;
     remoteDates.add(row.date);
     historyMap[row.date] = rowToEntry(row);
@@ -538,6 +549,7 @@ export function SentimientosPage(router) {
   let saving = false;
   let queued = null;
   let draftRevision = 0;
+  let selectionRevision = 0;
   let disposed = false;
 
   function scheduleSave() {
@@ -547,7 +559,8 @@ export function SentimientosPage(router) {
     // Desmarcar el borrador no elimina un registro que ya se había enviado.
     if (!selection.length) return;
     const items = selection.slice();
-    saveTimer = setTimeout(() => flushSave({ items, revision }), 400);
+    const selectionVersion = selectionRevision;
+    saveTimer = setTimeout(() => flushSave({ items, revision, selectionVersion }), 400);
   }
 
   async function flushSave(snapshot) {
@@ -566,17 +579,21 @@ export function SentimientosPage(router) {
     }
   }
 
-  async function persist({ items, revision }) {
+  async function persist({ items, revision, selectionVersion }) {
     try {
       const mood = await moodStore.saveMoods(items);
       if (disposed) return;
       // No borres lo que empezó a escribir o seleccionar mientras se enviaba.
-      if (revision === draftRevision) {
+      const isCurrentDraft = revision === draftRevision;
+      const isCurrentSelection = selectionVersion === selectionRevision;
+      if (isCurrentDraft) {
         selection = [];
         customInput.value = '';
         openPalette(false);
       }
-      applyMoodUI(mood);
+      // Un guardado antiguo no puede pisar una selección más nueva, pero sí
+      // debe actualizar el estado visible si solo cambió el texto del borrador.
+      if (isCurrentSelection) applyMoodUI(mood);
       refreshStreakWidget();
     } catch {
       if (disposed) return;
@@ -712,6 +729,7 @@ export function SentimientosPage(router) {
       selection = selection.filter(item => item.id !== customMood.id);
       customInput.value = '';
       paintSelection();
+      selectionRevision++;
       scheduleSave();
       return;
     }
@@ -719,6 +737,7 @@ export function SentimientosPage(router) {
     if (!btn || !page.contains(btn)) return;
     selection = toggleMoodSelection(selection, btn.dataset.mood);
     paintSelection();
+    selectionRevision++;
     scheduleSave();
   });
 
@@ -737,6 +756,7 @@ export function SentimientosPage(router) {
     selection = [...selection.filter(existing => existing.id !== customMood.id), item];
     customInput.value = item.label;
     paintSelection();
+    selectionRevision++;
     scheduleSave();
   });
 
