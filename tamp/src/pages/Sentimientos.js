@@ -101,6 +101,7 @@ const HIST_MONTHS = [
 const HIST_WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
 const pad2 = n => String(n).padStart(2, '0');
+const MOOD_SAVE_DELAY_MS = 30_000;
 
 // ==========================================
 // HISTORIAL — una sola fuente para la semana y el mes
@@ -361,7 +362,10 @@ export function SentimientosPage(router) {
     <section class="card sent-mood" aria-labelledby="sentMoodTitle">
       <div class="sent-mood-head">
         <h2 class="sent-mood-title" id="sentMoodTitle">¿Cómo te sientes hoy?</h2>
-        <span class="sent-mood-saved" id="moodSaved" hidden></span>
+        <div class="sent-mood-head-status">
+          <span class="sent-mood-saved" id="moodSaved" hidden></span>
+          <span class="sent-mood-draft-status" id="moodDraftStatus" role="status" aria-live="polite" hidden></span>
+        </div>
       </div>
       <div class="sent-mood-grid" id="moodGrid" role="group" aria-label="Elige cómo te sientes hoy. Puedes marcar varias emociones">
         ${quickMoods
@@ -550,17 +554,62 @@ export function SentimientosPage(router) {
   let queued = null;
   let draftRevision = 0;
   let selectionRevision = 0;
+  let saveDeadline = 0;
+  let saveCountdownTimer = null;
+  let pendingSave = null;
   let disposed = false;
 
-  function scheduleSave() {
+  function updateDraftStatus() {
+    const status = page.querySelector('#moodDraftStatus');
+    if (!status) return;
+    if (!selection.length || !saveDeadline) {
+      status.hidden = true;
+      status.textContent = '';
+      return;
+    }
+    const seconds = Math.max(1, Math.ceil((saveDeadline - Date.now()) / 1000));
+    status.textContent = `Se guardará en ${seconds} s · puedes cambiarlo`;
+    status.hidden = false;
+  }
+
+  function clearDraftTimer() {
     clearTimeout(saveTimer);
+    clearInterval(saveCountdownTimer);
+    saveTimer = null;
+    saveCountdownTimer = null;
+    saveDeadline = 0;
+  }
+
+  function scheduleSave() {
     const revision = ++draftRevision;
     queued = null;
-    // Desmarcar el borrador no elimina un registro que ya se había enviado.
-    if (!selection.length) return;
-    const items = selection.slice();
-    const selectionVersion = selectionRevision;
-    saveTimer = setTimeout(() => flushSave({ items, revision, selectionVersion }), 400);
+    // El primer toque abre un margen fijo de 30 s. Los siguientes solo
+    // actualizan el borrador: no reinician ni guardan la cuenta atrás.
+    if (!selection.length) {
+      pendingSave = null;
+      clearDraftTimer();
+      updateDraftStatus();
+      return;
+    }
+    pendingSave = {
+      items: selection.slice(),
+      revision,
+      selectionVersion: selectionRevision,
+    };
+    if (saveTimer) {
+      updateDraftStatus();
+      return;
+    }
+    saveDeadline = Date.now() + MOOD_SAVE_DELAY_MS;
+    updateDraftStatus();
+    saveCountdownTimer = setInterval(updateDraftStatus, 1000);
+    saveTimer = setTimeout(() => {
+      const snapshot = pendingSave;
+      pendingSave = null;
+      clearDraftTimer();
+      updateDraftStatus();
+      if (snapshot) void flushSave(snapshot);
+    }, MOOD_SAVE_DELAY_MS);
   }
 
   async function flushSave(snapshot) {
@@ -581,7 +630,7 @@ export function SentimientosPage(router) {
 
   async function persist({ items, revision, selectionVersion }) {
     try {
-      const mood = await moodStore.saveMoods(items);
+      const mood = await moodStore.saveMoods(items, { forceNew: true });
       if (disposed) return;
       // No borres lo que empezó a escribir o seleccionar mientras se enviaba.
       const isCurrentDraft = revision === draftRevision;
@@ -782,7 +831,8 @@ export function SentimientosPage(router) {
 
   page.cleanup = () => {
     disposed = true;
-    clearTimeout(saveTimer);
+    clearDraftTimer();
+    pendingSave = null;
     queued = null;
   };
 

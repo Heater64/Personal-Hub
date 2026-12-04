@@ -134,7 +134,7 @@ class MoodStore {
    * La fila de `moods` guarda la lista codificada (ver moods.data.js), así que
    * el modelo de estados y la ventana de 5 minutos siguen funcionando igual.
    */
-  async saveMoods(selection) {
+  async saveMoods(selection, { forceNew = false } = {}) {
     const encoded = encodeMood(selection);
     if (!encoded) throw new Error('Elige al menos una emoción');
     const mood = resolveMood(encoded);
@@ -147,7 +147,7 @@ class MoodStore {
     const now = Date.now();
     const states = this._getTodayStates();
     const current = states.length ? states[states.length - 1] : null;
-    const fresh = current && (now - current.updatedAt) <= STATE_WINDOW_MS;
+    const fresh = !forceNew && current && (now - current.updatedAt) <= STATE_WINDOW_MS;
     // Si hoy ya había un estado, el siguiente no es «el primero del día»:
     // es un cambio, y el aviso al admin tiene que decirlo así.
     const hadStates = states.length > 0;

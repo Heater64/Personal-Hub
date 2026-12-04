@@ -17,7 +17,8 @@ test('Sentimientos keeps the saved mood separate from the next draft', async t =
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const catalog = withoutImports(await read('data/moods.data.js'));
-  const source = withoutImports(await read('pages/Sentimientos.js'));
+  const source = withoutImports(await read('pages/Sentimientos.js'))
+    .replace('const MOOD_SAVE_DELAY_MS = 30_000;', 'const MOOD_SAVE_DELAY_MS = 300;');
   await page.setContent('<!doctype html><html lang="es"><body></body></html>');
   const css = await Promise.all(['design-tokens', 'reset', 'ui', 'sentimientos', 'motion'].map(name => read(`styles/${name}.css`)));
   await page.addStyleTag({ content: css.join('\n') });
@@ -62,6 +63,12 @@ test('Sentimientos keeps the saved mood separate from the next draft', async t =
   await t.test('opening with a saved mood starts with an empty draft', async () => {
     assert.equal(await page.locator('[data-mood][aria-pressed="true"]').count(), 0);
     assert.match(await page.locator('#moodFeedback').innerText(), /Triste/);
+    await page.locator('[data-mood="carino"]').click();
+    assert.equal(await page.evaluate(() => window.fixture.writes.length), 0);
+    assert.equal(await page.locator('[data-mood="carino"]').getAttribute('aria-pressed'), 'true');
+    assert.match(await page.locator('#moodDraftStatus').innerText(), /Se guardará en/);
+    await page.locator('[data-mood="carino"]').click();
+    assert.equal(await page.evaluate(() => window.fixture.writes.length), 0);
   });
   await t.test('successful custom submission clears text and selection', async () => {
     await page.locator('#moodMoreBtn').click();

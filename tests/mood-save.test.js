@@ -71,3 +71,11 @@ test('a historical local-only state gets an actual insert when it is retried', a
   assert.equal(writes[0].kind, 'insert');
   assert.equal(JSON.parse(storage.get('moodStates'))[0].id, 'fixture-mood');
 });
+
+test('a Sentimientos edit after its draft window creates a new state', async () => {
+  const current = { id: 'fixture-old', date: todayISO(), ...moods.encodeMood(['triste']), updatedAt: Date.now() };
+  const { store, storage, writes } = setup({ current });
+  await store.saveMoods(['carino'], { forceNew: true });
+  assert.equal(writes[0].kind, 'insert');
+  assert.equal(JSON.parse(storage.get('moodStates')).length, 2);
+});
